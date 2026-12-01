@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Native silhouette companion for Android 13 themed icons, within the 66dp safe region. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M54,28 C62,28 68.5,34 69.3,40 C71.2,38.1 73.7,37 74.5,37 Q75,37 75,38 L75,59.5 C78,62 81,67 83,70 Q83.6,71.1 82.2,70.7 C72,68.3 62,68.7 55,75.1 Q54,76.1 53,75.1 C46,68.7 36,68.3 25.8,70.7 Q24.4,71.1 25,70 C27,67 30,62 33,59.5 L33,38 Q33,37 33.5,37 C34.3,37 36.8,38.1 38.7,40 C39.5,34 46,28 54,28 Z M43,60 L43,42 C43,35.5 47.5,31.5 54,31.5 C60.5,31.5 65,35.5 65,42 L65,60 C60,62 56,66 54,72 C52,66 48,62 43,60 Z M27,66 C38,59 48,64 54,73 C46,66 37,65 27,68 Z M54,73 C60,64 70,59 81,66 L81,68 C71,65 62,66 54,73 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,40 C53,44 51,45 47,46 C51,47 53,49 54,53 C55,49 57,47 61,46 C57,45 55,44 54,40 Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6"
+        android:strokeLineCap="round" android:pathData="M30.8,44 L30.8,61 M77.2,44 L77.2,61" />
+</vector>

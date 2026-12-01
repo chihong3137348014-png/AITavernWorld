@@ -1,0 +1,6 @@
+3dicons by Vijay Verma (@realvjy)
+Used asset: static/notebook-dynamic-00.png, unchanged.
+Source: https://github.com/realvjy/3dicons/blob/8884d59e68a7bae0e0e2163af5b6c2ad992c01c8/static/notebook-dynamic-00.png
+License: CC0 1.0 Universal. Full text: 3dicons-CC0.txt
+SHA256: 795D7E0BB49759E59287254271FC5507335EDFAB13ED79D7C6ED497E54BCEF67
+Only the notebook illustration is bundled. Other referenced design services contributed research only; their proprietary templates, fonts, logos and animation files are not included.
