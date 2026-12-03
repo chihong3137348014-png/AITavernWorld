@@ -74,10 +74,16 @@ class DiagnosticRepository @Inject constructor(@ApplicationContext context: Cont
     suspend fun failure(stage: String, error: Throwable, role: String? = null, world: String? = null, branch: String? = null) {
         if (error is CancellationException) return
         val macro = generateSequence(error) { it.cause }.take(6).filterIsInstance<MacroCompatibilityException>().firstOrNull()
-        append(DiagnosticEvent(stage = stage, code = if (macro != null) "UNRESOLVED_MACROS" else "OPERATION_FAILED",
-            summary = if (macro != null) "宏尚未解析，生成已停止；请查看下方宏来源。" else "操作未完成，请结合阶段和错误类型排查。",
+        val budget = generateSequence(error) { it.cause }.take(6).filterIsInstance<PromptBudgetExceeded>().firstOrNull()?.report
+        val (code, summary) = when {
+            budget != null -> "PROMPT_BUDGET_EXCEEDED" to "系统指令与当前输入超过预设上限，未发送模型请求。"
+            macro != null -> "UNRESOLVED_MACROS" to "宏尚未解析，生成已停止；请查看下方宏来源。"
+            else -> "OPERATION_FAILED" to "操作未完成，请结合阶段和错误类型排查。"
+        }
+        append(DiagnosticEvent(stage = stage, code = code, summary = summary,
             role = role, worldRef = ref(world), branchRef = ref(branch), macros = macro?.problems.orEmpty(),
-            exceptionType = error.javaClass.simpleName, frames = error.stackTrace.map { it.toString() }))
+            exceptionType = error.javaClass.simpleName, frames = error.stackTrace.map { it.toString() },
+            promptBudget = budget))
     }
     suspend fun aiError(role: String, code: String?) = append(DiagnosticEvent(stage = "AI_REQUEST", code = code?.uppercase()?.takeIf { it.matches(Regex("[A-Z0-9_]{1,60}")) } ?: "AI_ERROR",
         summary = "模型请求失败。未保存连接地址、密钥或请求正文。", role = role))

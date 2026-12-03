@@ -21,6 +21,7 @@ import com.aitavern.world.domain.model.WorkshopDraft
 import com.aitavern.world.presentation.ui.character.CharacterDetailScreen
 import com.aitavern.world.presentation.ui.character.CharacterListScreen
 import com.aitavern.world.presentation.ui.chat.ChatScreen
+import com.aitavern.world.presentation.ui.common.WithWorldTierRules
 import com.aitavern.world.presentation.ui.settings.SettingsScreen
 import com.aitavern.world.presentation.ui.world.WorldDetailScreen
 import com.aitavern.world.presentation.ui.world.WorldListScreen
@@ -42,6 +43,7 @@ fun AppNavigation(navController: NavHostController) {
     val entry by navController.currentBackStackEntryAsState()
     val selected = MainDestination.fromRoute(entry?.destination?.route)
     fun openSettings() { navController.navigate("settings") { launchSingleTop = true } }
+    fun openPromptManagement() { navController.navigate("prompt-management") { launchSingleTop = true } }
     fun openWorldbook(worldId: String = "", bookId: String = "", builtin: String = "") {
         navController.navigate("worldbooks?world=${android.net.Uri.encode(worldId)}&book=${android.net.Uri.encode(bookId)}&builtin=${android.net.Uri.encode(builtin)}")
     }
@@ -125,12 +127,15 @@ fun AppNavigation(navController: NavHostController) {
         ) { backStackEntry ->
             val worldId = backStackEntry.arguments?.getString("worldId") ?: return@composable
             val viewModel: WorldViewModel = hiltViewModel()
-            WorldDetailScreen(
+            WithWorldTierRules(worldId) { WorldDetailScreen(
                 worldId = worldId,
                 viewModel = viewModel,
                 onNavigateBack = { navController.popBackStack() },
-                onEnterChat = { wId -> viewModel.getActiveBranchForWorld(wId) { branch ->
-                    branch?.let { navController.navigate("chat/$wId/${it.id}") }
+                onEnterChat = { wId, opening -> viewModel.getActiveBranchForWorld(wId) { branch ->
+                    branch?.let {
+                        navController.navigate("chat/$wId/${it.id}")
+                        if (opening != null) navController.currentBackStackEntry?.savedStateHandle?.set("overviewOpening", opening)
+                    }
                 } },
                 onNavigateToCharacters = { navController.navigate("characters") },
                 onNavigateToModules = { navController.navigate("modules?world=$worldId") },
@@ -141,8 +146,8 @@ fun AppNavigation(navController: NavHostController) {
                     if (type == "SPECIAL_FORMATS") openSpecialFormats(worldId, viewModel) else openGameplay(worldId, type)
                 },
                 onEditWorld = { navController.navigate("world/$worldId/edit") },
-                onOpenCharacter = { id -> navController.navigate("character/$id") },
-            )
+                onOpenCharacter = { id -> navController.navigate("character/$id?world=$worldId") },
+            ) }
         }
 
         composable("world/{worldId}/edit", arguments = listOf(navArgument("worldId") { type = NavType.StringType })) { entry ->
@@ -167,7 +172,9 @@ fun AppNavigation(navController: NavHostController) {
             val journeyDraft by backStackEntry.savedStateHandle.getStateFlow("journeyDraft", "").collectAsState()
             val usedItem by backStackEntry.savedStateHandle.getStateFlow("usedItemMessageId", "").collectAsState()
             val formats by backStackEntry.savedStateHandle.getStateFlow("openSpecialFormats", false).collectAsState()
-            ChatScreen(
+            WithWorldTierRules(worldId) { ChatScreen(
+                overviewOpening = backStackEntry.savedStateHandle.get<Int>("overviewOpening"),
+                onOverviewOpeningHandled = { backStackEntry.savedStateHandle.remove<Int>("overviewOpening") },
                 openFormats = formats,
                 onFormatsOpened = { backStackEntry.savedStateHandle["openSpecialFormats"] = false },
                 worldId = worldId,
@@ -185,9 +192,10 @@ fun AppNavigation(navController: NavHostController) {
                 } },
                 onOpenItem = { itemId, messageId -> openItem(worldId, itemId, branchId, messageId) },
                 onOpenDuoPreset = { navController.navigate("presets?edit=${com.aitavern.world.data.repository.DuoPreset.ID}") },
+                onManagePrompts = ::openPromptManagement,
                 onOpenConnections = { openSettings() },
                 onOpenGalleryIndex = { openGallery(worldId, collect = true) },
-            )
+            ) }
         }
 
         composable("atlas/{worldId}?kind={kind}&branch={branch}&record={record}", arguments = listOf(
@@ -207,8 +215,10 @@ fun AppNavigation(navController: NavHostController) {
             navArgument("person") { type = NavType.StringType; defaultValue = "" }, navArgument("mode") { type = NavType.StringType; defaultValue = "" }
         )) { peopleEntry ->
             val worldId = peopleEntry.arguments?.getString("worldId").orEmpty()
-            com.aitavern.world.presentation.ui.module.PeoplePanelScreen(onBack = { navController.popBackStack() },
-                onOpen = { person, branch, mode -> openPeople(worldId, branch, person, mode) })
+            WithWorldTierRules(worldId) {
+                com.aitavern.world.presentation.ui.module.PeoplePanelScreen(onBack = { navController.popBackStack() },
+                    onOpen = { person, branch, mode -> openPeople(worldId, branch, person, mode) })
+            }
         }
 
         // Character Library
@@ -224,18 +234,18 @@ fun AppNavigation(navController: NavHostController) {
 
         // Character Detail/Edit
         composable(
-            route = "character/{characterId}",
-            arguments = listOf(navArgument("characterId") { type = NavType.StringType })
+            route = "character/{characterId}?world={world}",
+            arguments = listOf(navArgument("characterId") { type = NavType.StringType },
+                navArgument("world") { type = NavType.StringType; defaultValue = "" })
         ) { backStackEntry ->
             val characterId = backStackEntry.arguments?.getString("characterId") ?: return@composable
             val viewModel: CharacterViewModel = hiltViewModel()
-            CharacterDetailScreen(
+            WithWorldTierRules(backStackEntry.arguments?.getString("world")?.takeIf(String::isNotBlank)) { CharacterDetailScreen(
                 characterId = characterId,
                 viewModel = viewModel,
                 onNavigateBack = { navController.popBackStack() },
                 onReadBook = { navController.navigate("character-book/$characterId") },
-                onBindGallery = { openGallery(type = "CHARACTER", target = characterId) },
-            )
+            ) }
         }
 
         // Settings
@@ -249,7 +259,8 @@ fun AppNavigation(navController: NavHostController) {
         }
 
         composable("diagnostics") {
-            com.aitavern.world.presentation.ui.settings.DiagnosticsScreen(onBack = { navController.popBackStack() })
+            com.aitavern.world.presentation.ui.settings.DiagnosticsScreen(onBack = { navController.popBackStack() },
+                onManagePrompts = ::openPromptManagement)
         }
 
         composable("gallery?world={world}&collect={collect}&type={type}&target={target}", arguments = listOf(
@@ -328,6 +339,10 @@ fun AppNavigation(navController: NavHostController) {
             com.aitavern.world.presentation.ui.library.PresetListScreen(onBack = { navController.popBackStack() },
                 initialEditId = presetEntry.arguments?.getString("edit").orEmpty())
         }
+        composable("prompt-management") {
+            com.aitavern.world.presentation.ui.library.PresetListScreen(
+                onBack = { navController.popBackStack() }, managePrompts = true)
+        }
 
         // Modules
         composable("modules?world={world}", arguments = listOf(navArgument("world") { type = NavType.StringType; defaultValue = "" })) { moduleEntry ->
@@ -402,18 +417,22 @@ fun AppNavigation(navController: NavHostController) {
         composable("inventory/{worldId}?branch={branch}", arguments = listOf(navArgument("worldId") { type = NavType.StringType },
             navArgument("branch") { type = NavType.StringType; defaultValue = "" })) { entry ->
             val worldId = entry.arguments?.getString("worldId") ?: return@composable
-            com.aitavern.world.presentation.ui.module.InventoryScreen(worldId, entry.arguments?.getString("branch"),
-                onOpenItem = { itemId, branch -> openItem(worldId, itemId, branch.orEmpty()) }, onBack = { navController.popBackStack() })
+            WithWorldTierRules(worldId) {
+                com.aitavern.world.presentation.ui.module.InventoryScreen(worldId, entry.arguments?.getString("branch"),
+                    onOpenItem = { itemId, branch -> openItem(worldId, itemId, branch.orEmpty()) }, onBack = { navController.popBackStack() })
+            }
         }
         composable("item/{worldId}?item={item}&branch={branch}&message={message}", arguments = listOf(
             navArgument("worldId") { type = NavType.StringType }, navArgument("item") { type = NavType.StringType },
             navArgument("branch") { type = NavType.StringType; defaultValue = "" }, navArgument("message") { type = NavType.StringType; defaultValue = "" }
         )) { entry ->
             val worldId = entry.arguments?.getString("worldId") ?: return@composable
-            com.aitavern.world.presentation.ui.module.ItemDetailScreen(onBack = { navController.popBackStack() },
-                onInventory = { branch -> openInventory(worldId, branch.orEmpty()) },
-                onUse = { item, branch -> openGameplay(worldId, "INVENTORY", branch.orEmpty(), "use", item) },
-                onGuide = { openWorldbook(worldId = worldId) })
+            WithWorldTierRules(worldId) {
+                com.aitavern.world.presentation.ui.module.ItemDetailScreen(onBack = { navController.popBackStack() },
+                    onInventory = { branch -> openInventory(worldId, branch.orEmpty()) },
+                    onUse = { item, branch -> openGameplay(worldId, "INVENTORY", branch.orEmpty(), "use", item) },
+                    onGuide = { openWorldbook(worldId = worldId) })
+            }
         }
         composable("gameplay/{worldId}?kind={kind}&branch={branch}&mode={mode}&item={item}", arguments = listOf(
             navArgument("worldId") { type = NavType.StringType }, navArgument("kind") { type = NavType.StringType },

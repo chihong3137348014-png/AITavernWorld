@@ -18,6 +18,7 @@ import com.aitavern.world.domain.model.MessageRole
 import com.aitavern.world.domain.model.ReplyDisplay
 import com.aitavern.world.domain.model.ReplyDisplaySettings
 import com.aitavern.world.domain.model.StRegexScript
+import com.aitavern.world.presentation.ui.common.TierHighlightedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -64,7 +65,7 @@ internal fun ReplyBody(
         return
     }
     var hasBody = false
-    val savedArt = gallery?.entries?.associateBy { it.record.paragraphKey }.orEmpty()
+    val savedArt = gallery?.entries?.groupBy { it.record.paragraphKey }.orEmpty()
     val paragraphs = remember(result.parts, savedArt.isNotEmpty()) {
         if (savedArt.isEmpty()) emptyList() else result.storyParagraphs()
     }
@@ -96,12 +97,14 @@ internal fun ReplyBody(
                 val blockParagraphs = illustrated[storyBlock].orEmpty()
                 if (gallery != null && blockParagraphs.any { it.key in paragraphArt }) {
                     blockParagraphs.forEach { paragraph ->
-                        StoryItemText(paragraph.text, fontSize, relaxed, links, onItem = onItem)
-                        paragraphArt[paragraph.key]?.let { attached ->
-                            key(attached.record.paragraphKey, attached.image.id) { GalleryInline(attached, gallery.model, streaming, galleryWorld) }
+                        StoryItemText(paragraph.text, fontSize, relaxed, links, streaming = streaming, onItem = onItem)
+                        paragraphArt[paragraph.key].orEmpty().sortedBy { it.record.slot }.forEach { attached ->
+                            key(attached.record.paragraphKey, attached.record.slot, attached.image.id) {
+                                GalleryInline(attached, gallery.model, streaming, galleryWorld)
+                            }
                         }
                     }
-                } else StoryItemText(part.value, fontSize, relaxed, if (user) emptyList() else links, onItem = onItem)
+                } else StoryItemText(part.value, fontSize, relaxed, if (user) emptyList() else links, streaming = streaming, onItem = onItem)
             }
         }
         is ReplyPart.Panel -> {
@@ -150,9 +153,9 @@ internal fun ReplyBody(
             Text("剧情选项", style = MaterialTheme.typography.titleSmall)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 part.values.forEach { choice ->
-                    if (onChoice == null) Text(choice, style = MaterialTheme.typography.bodyMedium)
+                    if (onChoice == null) TierHighlightedText(choice, style = MaterialTheme.typography.bodyMedium)
                     else OutlinedButton(onClick = { onChoice(choice) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text(choice, Modifier.fillMaxWidth())
+                        TierHighlightedText(choice, Modifier.fillMaxWidth())
                     }
                 }
             }

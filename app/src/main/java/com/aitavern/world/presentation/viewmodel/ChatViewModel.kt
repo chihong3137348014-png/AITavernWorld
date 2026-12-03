@@ -15,6 +15,8 @@ import com.aitavern.world.domain.engine.regex.StRegexRuleProvider
 import com.aitavern.world.domain.engine.version.VersionEngine
 import com.aitavern.world.domain.model.AIStreamEvent
 import com.aitavern.world.domain.model.GenerationStatus
+import com.aitavern.world.domain.model.PromptBudgetExceeded
+import com.aitavern.world.domain.model.PromptBudgetReport
 import com.aitavern.world.domain.model.StRegexScript
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -64,6 +66,9 @@ class ChatViewModel @Inject constructor(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
     val error = MutableStateFlow<String?>(null)
+    private val _lastPromptBudget = MutableStateFlow<PromptBudgetReport?>(null)
+    val lastPromptBudget = _lastPromptBudget.asStateFlow()
+    val promptBudgetError = MutableStateFlow<PromptBudgetReport?>(null)
     val worldName = MutableStateFlow("世界剧情")
     val cardOpenings = MutableStateFlow<List<com.aitavern.world.data.repository.CardOpening>>(emptyList())
     val openingBusy = MutableStateFlow(false)
@@ -153,8 +158,14 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun loadChat(worldId: String, branchId: String) {
+    fun loadChat(worldId: String, branchId: String, overviewOpening: Int? = null,
+        onOverviewOpeningHandled: (Boolean) -> Unit = {},
+    ) {
         if (currentBranchId.isNotEmpty() && currentBranchId != branchId) stopGeneration()
+        if (currentBranchId != branchId || currentWorldId != worldId) {
+            _lastPromptBudget.value = null
+            promptBudgetError.value = null
+        }
         messageObservation?.cancel()
         _messages.value = emptyList()
         _displayRules.value = emptyList()
@@ -187,6 +198,17 @@ class ChatViewModel @Inject constructor(
             } catch (_: Exception) {
                 error.value = "原卡开场白读取失败。"
                 emptyList()
+            }
+            if (overviewOpening != null && cardWorlds != null) {
+                val dedicatedPage = try {
+                    cardWorlds.startFromOverview(worldId, branchId, overviewOpening, conversationRepository.get(branchId).userName)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error.value = "无法使用这个开场：${e.message}"
+                    false
+                }
+                onOverviewOpeningHandled(dedicatedPage)
             }
             _displayRules.value = try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -284,7 +306,8 @@ class ChatViewModel @Inject constructor(
                     worldId = currentWorldId,
                     branchId = currentBranchId,
                     userContent = text,
-                    existingUserMessageId = existingUserMessageId
+                    existingUserMessageId = existingUserMessageId,
+                    onPromptBudget = { _lastPromptBudget.value = it },
                 )
                 flow.collect { event ->
                     when (event) {
@@ -309,11 +332,7 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                diagnostics?.failure("CHAT_PREPARE", e, "Ason", currentWorldId, currentBranchId)
-                error.value = e.message ?: "生成失败，请检查连接与预设"
-                _generationStatus.value = GenerationStatus.FAILED
-                _streamingContent.value = ""
+                reportPreparationFailure(e, "生成失败，请检查连接与预设")
             }
         }
     }
@@ -328,7 +347,8 @@ class ChatViewModel @Inject constructor(
                 val flow = chatEngine.regenerate(
                     worldId = currentWorldId,
                     branchId = currentBranchId,
-                    messageId = messageId
+                    messageId = messageId,
+                    onPromptBudget = { _lastPromptBudget.value = it },
                 )
                 flow.collect { event ->
                     when (event) {
@@ -352,10 +372,7 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                diagnostics?.failure("CHAT_PREPARE", e, "Ason", currentWorldId, currentBranchId)
-                error.value = e.message ?: "重新生成失败"
-                _generationStatus.value = GenerationStatus.FAILED
+                reportPreparationFailure(e, "重新生成失败")
             }
         }
     }
@@ -368,7 +385,8 @@ class ChatViewModel @Inject constructor(
             try {
                 val flow = chatEngine.continueGeneration(
                     worldId = currentWorldId,
-                    branchId = currentBranchId
+                    branchId = currentBranchId,
+                    onPromptBudget = { _lastPromptBudget.value = it },
                 )
                 flow.collect { event ->
                     when (event) {
@@ -392,12 +410,20 @@ class ChatViewModel @Inject constructor(
                     }
                 }
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                diagnostics?.failure("CHAT_PREPARE", e, "Ason", currentWorldId, currentBranchId)
-                error.value = e.message ?: "续写失败"
-                _generationStatus.value = GenerationStatus.FAILED
+                reportPreparationFailure(e, "续写失败")
             }
         }
+    }
+
+    private suspend fun reportPreparationFailure(failure: Exception, fallback: String) {
+        if (failure is CancellationException) throw failure
+        if (failure is PromptBudgetExceeded) {
+            _lastPromptBudget.value = failure.report
+            promptBudgetError.value = failure.report
+        } else error.value = failure.message ?: fallback
+        _generationStatus.value = GenerationStatus.FAILED
+        _streamingContent.value = ""
+        diagnostics?.failure("CHAT_PREPARE", failure, "Ason", currentWorldId, currentBranchId)
     }
 
     fun stopGeneration() {

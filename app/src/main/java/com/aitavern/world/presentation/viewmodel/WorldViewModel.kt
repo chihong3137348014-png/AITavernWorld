@@ -7,6 +7,8 @@ import com.aitavern.world.data.dao.WorldCharacterDao
 import com.aitavern.world.data.dao.WorldDao
 import com.aitavern.world.data.entity.ChatBranchEntity
 import com.aitavern.world.data.entity.WorldEntity
+import com.aitavern.world.data.repository.CardOpening
+import com.aitavern.world.data.repository.CardWorldRepository
 import com.aitavern.world.data.repository.PersonGenerationRepository
 import com.aitavern.world.data.repository.WorkshopCreationRepository
 import com.aitavern.world.data.repository.WorldRepository
@@ -34,6 +36,7 @@ class WorldViewModel @Inject constructor(
     private val workshop: WorkshopCreationRepository,
     private val personGeneration: PersonGenerationRepository,
     private val worldRepository: WorldRepository,
+    private val cardWorlds: CardWorldRepository? = null,
 ) : ViewModel() {
 
     private val _worlds = MutableStateFlow<List<WorldEntity>>(emptyList())
@@ -61,6 +64,19 @@ class WorldViewModel @Inject constructor(
     val worldBackgroundOpacities = coverRepository.backgroundOpacities
     val savingCover = MutableStateFlow(false)
     val coverFeedback = MutableStateFlow<String?>(null)
+
+    suspend fun openingPreviews(world: WorldEntity): List<CardOpening> {
+        return try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                cardWorlds?.openingsForWorld(world) ?: CardWorldRepository.nativeOpenings(world)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error.value = "开场白读取失败"
+            emptyList()
+        }
+    }
 
     fun setWorldBackgroundOpacity(worldId: String, opacity: Float) = viewModelScope.launch {
         try { coverRepository.setBackgroundOpacity(worldId, opacity) }

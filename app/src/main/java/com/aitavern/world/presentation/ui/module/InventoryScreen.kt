@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aitavern.world.presentation.ui.common.AppIcons
+import com.aitavern.world.presentation.ui.common.TierBadge
+import com.aitavern.world.presentation.ui.common.TierHighlightedText
+import com.aitavern.world.presentation.ui.common.tierCardBorder
 import com.aitavern.world.presentation.viewmodel.*
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,13 +48,17 @@ fun InventoryScreen(worldId: String, branchId: String? = null, onOpenItem: (Stri
                 }
             }
             items(held, key = { it.id }) { item ->
-                OutlinedCard(onClick = { onOpenItem(item.id, state.branchId) }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedCard(onClick = { onOpenItem(item.id, state.branchId) }, modifier = Modifier.fillMaxWidth(),
+                    border = tierCardBorder(item.name, item.quality)) {
                     Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(AppIcons.Item, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                            Text(item.name, style = MaterialTheme.typography.titleMedium)
-                            Text(if (item.fromStory) "剧情获得" else "世界背包", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            if (item.description.isNotBlank()) Text(item.description, maxLines = 2, style = MaterialTheme.typography.bodySmall,
+                            TierHighlightedText(item.name, tier = item.quality, style = MaterialTheme.typography.titleMedium)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(if (item.fromStory) "剧情获得" else "世界背包", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                if (item.quality.isNotBlank()) TierBadge(item.quality)
+                            }
+                            if (item.description.isNotBlank()) TierHighlightedText(item.description, maxLines = 2, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Text("×${item.quantity}", style = MaterialTheme.typography.titleMedium)

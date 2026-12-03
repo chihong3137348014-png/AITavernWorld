@@ -59,8 +59,9 @@ import com.aitavern.world.data.entity.WorldbookEntryEntity
         com.aitavern.world.data.entity.ImportedWorldCardEntity::class,
         com.aitavern.world.data.entity.GalleryCategoryEntity::class,
         com.aitavern.world.data.entity.GalleryImageEntity::class,
-        com.aitavern.world.data.entity.GalleryTagEntity::class,
-        com.aitavern.world.data.entity.GalleryImageTagCrossRef::class,
+        com.aitavern.world.data.entity.GalleryImageCategoryCrossRef::class,
+        com.aitavern.world.data.entity.GalleryCharacterCategoryEntity::class,
+        com.aitavern.world.data.entity.GalleryCharacterImageExclusionEntity::class,
         com.aitavern.world.data.entity.GalleryBindingEntity::class,
         com.aitavern.world.data.entity.MessageIllustrationEntity::class,
         com.aitavern.world.data.entity.GalleryUnlockEntity::class,
@@ -83,7 +84,7 @@ import com.aitavern.world.data.entity.WorldbookEntryEntity
         ChatBranchEntity::class,
         com.aitavern.world.data.entity.WorldbookDocumentEntity::class,
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -153,7 +154,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .addMigrations(MIGRATION_3_4)
                 .addMigrations(MIGRATION_4_5)
                 .addMigrations(migrateImportedWorldCards)
-                .addMigrations(migrateGallery, migrateProductGallery(context.applicationContext))
+                .addMigrations(migrateGallery, migrateProductGallery(context.applicationContext), migrateIllustrationSlots, migrateGalleryCategories)
                 .build()
         }
     }

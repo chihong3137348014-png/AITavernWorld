@@ -39,8 +39,8 @@ internal fun GalleryInline(attachment: AttachedIllustration, model: GalleryViewM
                     style = MaterialTheme.typography.labelSmall)
             }
             DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text("更换此段配图") }, onClick = { menu = false; replace = true })
-                DropdownMenuItem(text = { Text("移除此段配图") }, onClick = {
+                DropdownMenuItem(text = { Text("更换这张配图") }, onClick = { menu = false; replace = true })
+                DropdownMenuItem(text = { Text("移除这张配图") }, onClick = {
                     menu = false; model.run { model.gallery.changeIllustration(row, null) }
                 })
                 DropdownMenuItem(text = { Text("设为角色或地点的默认图") }, onClick = { menu = false; bind = true })
@@ -58,7 +58,8 @@ internal fun GalleryInline(attachment: AttachedIllustration, model: GalleryViewM
             model.gallery.changeIllustration(row, requireNotNull(options.find { it.id == selected }))
         } }, enabled = selected.isNotBlank()) { Text("更换") } }, dismissButton = { TextButton({ replace = false }) { Text("取消") } })
     }
-    if (bind) GalleryBindingEditor(image, null, world,
-        if (row.triggerType == IllustrationKind.SCENE.name) GalleryTarget.LOCATION else GalleryTarget.CHARACTER,
-        row.targetId, model) { bind = false }
+    if (bind) GalleryTargetPicker(image, world,
+        if (row.triggerType == IllustrationKind.SCENE.name ||
+            row.triggerType == IllustrationKind.AI_CALL.name && row.targetId == "bg") GalleryTarget.LOCATION else GalleryTarget.CHARACTER,
+        row.targetId.takeUnless { row.triggerType == IllustrationKind.AI_CALL.name }, model) { bind = false }
 }

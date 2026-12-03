@@ -17,6 +17,7 @@ import com.aitavern.world.data.entity.WorldCharacterEntity
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.*
 import com.aitavern.world.domain.engine.version.VersionEngine
+import com.aitavern.world.domain.model.NativeWorldOpening
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +33,7 @@ data class WorldDraft(
         genre.takeIf { it.isNotBlank() }?.let { "世界类型：${it.trim()}" },
         background.takeIf { it.isNotBlank() }?.let { "世界背景\n${it.trim()}" },
         player.takeIf { it.isNotBlank() }?.let { "我的身份\n${it.trim()}" },
-        opening.takeIf { it.isNotBlank() }?.let { "故事起点\n${it.trim()}" }
+        opening.takeIf { it.isNotBlank() }?.let { "${NativeWorldOpening.HEADING}\n${it.trim()}" }
     ).joinToString("\n\n")
     fun narrativeRules() = listOfNotNull(rules.trim().takeIf { it.isNotBlank() },
         tone.takeIf { it.isNotBlank() }?.let { "叙事风格：${it.trim()}" }).joinToString("\n\n")
@@ -124,12 +125,16 @@ class WorldCreateViewModel @Inject constructor(private val database: AppDatabase
                     database.worldModuleDao().insert(WorldModuleEntity(UUID.randomUUID().toString(), id, "module_inventory", "背包", "1.0.0", true,
                         "{}", "{}", buildJsonObject { put("moduleType", "INVENTORY"); put("templateId", template.id) }.toString(), now, now))
                     }
-                    if (value.opening.isNotBlank()) database.messageDao().insert(MessageEntity(
-                        id = UUID.randomUUID().toString(), worldId = id, branchId = branch.id, role = "ASSISTANT",
-                        content = value.opening.trim(), metadata = buildJsonObject {
-                            put("origin", "world-template"); put("templateId", template.id); put("sourceSha256", template.sourceHash)
-                        }.toString(), createdAt = now, updatedAt = now))
                 }
+                if (value.opening.isNotBlank()) database.messageDao().insert(MessageEntity(
+                    id = UUID.randomUUID().toString(), worldId = id, branchId = branch.id, role = "ASSISTANT",
+                    content = value.opening.trim(), metadata = buildJsonObject {
+                        put("origin", if (template != null) "world-template" else "world-opening")
+                        if (template != null) {
+                            put("templateId", template.id)
+                            put("sourceSha256", template.sourceHash)
+                        }
+                    }.toString(), createdAt = now, updatedAt = now))
                 selectedModules.value.forEach { type -> database.worldModuleDao().insert(WorldModuleEntity(
                     UUID.randomUUID().toString(), id,
                     if (type == "PEOPLE_PANEL") "module_people_panel" else AtlasKinds.moduleId(type),

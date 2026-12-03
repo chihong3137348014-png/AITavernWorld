@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.aitavern.world.presentation.viewmodel.WorldViewModel
+import com.aitavern.world.presentation.ui.settings.TierHighlightSettingsScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,10 +35,12 @@ fun WorldEditScreen(worldId: String, model: WorldViewModel, onBindGallery: () ->
     var initialized by rememberSaveable(worldId) { mutableStateOf(original != null) }
     var discard by remember { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
+    var showTierRules by rememberSaveable(worldId) { mutableStateOf(false) }
     val backup: com.aitavern.world.presentation.viewmodel.SettingsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val backupBusy by backup.backupBusy.collectAsState()
     val backupStatus by backup.backupStatus.collectAsState()
     com.aitavern.world.presentation.ui.settings.BackupExportDialog(showBackup, { showBackup = false }, backup, worldId)
+    if (showTierRules) TierHighlightSettingsScreen(onBack = { showTierRules = false }, worldId = worldId)
     LaunchedEffect(worldId) { if (original == null) model.selectWorld(worldId) }
     LaunchedEffect(original?.id) {
         if (!initialized && original != null) {
@@ -63,6 +66,7 @@ fun WorldEditScreen(worldId: String, model: WorldViewModel, onBindGallery: () ->
                 chooseCover, { model.removeWorldCover(worldId) })
             SubpagePanel(TideAccent.MINT, title = "世界档案") {
                 TextButton(onClick = onBindGallery, enabled = original != null && !saving) { Text("关联图库素材") }
+                TextButton(onClick = { showTierRules = true }, enabled = original != null && !saving) { Text("品阶高亮") }
                 TextButton(onClick = { showBackup = true }, enabled = original != null && !saving && !backupBusy) { Text("备份当前世界") }
                 if (backupBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 backupStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

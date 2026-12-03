@@ -88,8 +88,10 @@ class GalleryStorageManager @Inject constructor(@ApplicationContext private val 
     }
 
     internal fun removeFile(original: String, thumbnail: String?) {
-        resolve(original).delete()
-        thumbnail?.let { resolve(it).delete() }
+        for (path in listOfNotNull(original, thumbnail)) {
+            val file = resolve(path)
+            check(!file.exists() || file.delete()) { "图库中有文件未能清理" }
+        }
     }
 
     private fun resolve(path: String): File = File(root, path).canonicalFile.also {

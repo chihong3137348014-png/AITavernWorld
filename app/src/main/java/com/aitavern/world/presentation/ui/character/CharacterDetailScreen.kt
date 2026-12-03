@@ -1,9 +1,11 @@
 package com.aitavern.world.presentation.ui.character
 
 import com.aitavern.world.presentation.ui.common.SubpageToolbar
-import com.aitavern.world.presentation.ui.common.CardCoverEditor
 import com.aitavern.world.presentation.ui.common.rememberCoverPicker
+import com.aitavern.world.presentation.ui.common.ShelfCover
 import com.aitavern.world.presentation.ui.common.TideAccent
+import com.aitavern.world.presentation.ui.common.TierHighlightedText
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,12 +14,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aitavern.world.presentation.viewmodel.CharacterViewModel
 import com.aitavern.world.data.importexport.sillytavern.STCharacterBookConverter
 import com.aitavern.world.domain.model.CharacterProfile
+import com.aitavern.world.presentation.ui.library.categoryChoices
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -26,7 +32,6 @@ fun CharacterDetailScreen(
     viewModel: CharacterViewModel,
     onNavigateBack: () -> Unit,
     onReadBook: (() -> Unit)? = null,
-    onBindGallery: (() -> Unit)? = null,
 ) {
     var isEditing by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
@@ -45,6 +50,24 @@ fun CharacterDetailScreen(
     val editError by viewModel.editError.collectAsState()
     val savingCover by viewModel.savingCover.collectAsState()
     val coverFeedback by viewModel.coverFeedback.collectAsState()
+    val galleryBusy by viewModel.galleryBusy.collectAsState()
+    val allImages by viewModel.gallery.images.collectAsState(initial = emptyList())
+    val galleryCategories by viewModel.gallery.categories.collectAsState(initial = emptyList())
+    val imageCategories by viewModel.gallery.imageCategories.collectAsState(initial = emptyList())
+    val characterCategories by viewModel.gallery.characterCategories.collectAsState(initial = emptyList())
+    val boundImages by remember(characterId) { viewModel.gallery.characterImages(characterId) }.collectAsState(initial = emptyList())
+    val categoryNames = remember(galleryCategories) { galleryCategories.associate { it.id to it.name } }
+    val categoryPaths = remember(galleryCategories) { categoryChoices(galleryCategories, subcategoriesOnly = true).toMap() }
+    val memberships = remember(imageCategories, categoryNames) {
+        imageCategories.groupBy { it.imageId }.mapValues { (_, rows) -> rows.mapNotNull { categoryNames[it.categoryId] } }
+    }
+    val boundCategories = characterCategories.filter { it.characterId == characterId }.mapNotNull { row ->
+        categoryPaths[row.categoryId]?.let { row.categoryId to it }
+    }
+    var showCoverSources by remember { mutableStateOf(false) }
+    var galleryPicker by remember { mutableStateOf<CharacterGalleryPickerMode?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    var showCardNotes by remember { mutableStateOf(false) }
     val chooseCover = rememberCoverPicker({ viewModel.setCover(characterId, it) }, { viewModel.coverFeedback.value = it })
     DisposableEffect(characterId) { onDispose { viewModel.cancelRefinement() } }
 
@@ -78,9 +101,17 @@ fun CharacterDetailScreen(
                     }
                 },
                 actions = {
-                    if (!isEditing && character != null && onBindGallery != null)
-                        IconButton(onClick = onBindGallery) { Icon(Icons.Default.Image, "关联图库素材") }
-                    TextButton(onClick = { showRefine = true; viewModel.editError.value = null }, enabled = character != null && !refining && !deleting) { Text("AI 修改") }
+                    if (!isEditing && character?.id == characterId) Box {
+                        IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "更多人物操作") }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem(text = { Text("AI 修改") }, onClick = {
+                                menu = false; showRefine = true; viewModel.editError.value = null
+                            }, enabled = !refining && !deleting)
+                            DropdownMenuItem(text = { Text("删除人物", color = MaterialTheme.colorScheme.error) },
+                                onClick = { menu = false; confirmDelete = true },
+                                enabled = !refining && !deleting && !galleryBusy && !savingCover)
+                        }
+                    }
                     IconButton(onClick = {
                         if (isEditing) {
                             character?.let { c ->
@@ -112,8 +143,16 @@ fun CharacterDetailScreen(
         ) {
             character?.takeIf { it.id == characterId }?.let { row ->
                 item {
-                    CardCoverEditor(row.avatarPath, row.name, savingCover, coverFeedback, chooseCover,
-                        { viewModel.setCover(characterId, null) }, editable = isEditing)
+                    CharacterHeader(row.name, row.avatarPath, CharacterProfile.plainDescription(row).lineSequence()
+                        .firstOrNull { it.isNotBlank() }.orEmpty(), savingCover, coverFeedback,
+                        onChoose = { viewModel.coverFeedback.value = null; showCoverSources = true },
+                        onEdit = if (!isEditing) ({ isEditing = true }) else null)
+                }
+                if (!isEditing) item {
+                    CharacterGallery(characterId, boundImages, memberships, boundCategories, viewModel) {
+                        viewModel.galleryFeedback.value = null
+                        galleryPicker = CharacterGalleryPickerMode.BIND
+                    }
                 }
             }
             if (refining) item { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("X 正在修改，原人物尚未改变。") }
@@ -123,18 +162,7 @@ fun CharacterDetailScreen(
                     name = c.name; description = CharacterProfile.plainDescription(c); profile = CharacterProfile.read(c)
                     personality = c.personality; scenario = c.scenario; firstMessage = c.firstMessage; systemPrompt = c.systemPrompt.orEmpty(); tags = c.tags
                 }; isEditing = false }) { Text("放弃本次修改") } }
-            if (character != null && !isEditing) item {
-                OutlinedButton(onClick = { confirmDelete = true }, enabled = !refining && !deleting,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                    Icon(Icons.Default.DeleteOutline, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("删除人物")
-                }
-            }
-            if (character?.sourceJson != null) item {
-                DetailCard("酒馆资料保存", "原卡的作者备注、备用开场、未知字段和扩展配置已保留。加入世界后接入随卡世界书；未支持的条目规则会说明原因。正则、脚本及媒体资源暂未接入执行。")
-            }
-            item {
+            if (character?.id == characterId) item {
                 if (isEditing) {
                     EditField("名称", name, { name = it })
                     EditField("标签（逗号分隔）", tags, { tags = it })
@@ -168,7 +196,32 @@ fun CharacterDetailScreen(
                 } else item { Text("已保留 ${entries.size} 条资料，打开条目页面查看原文与规则。") }
                 item { Text("这里展示原卡设定。加入世界后按关键词和规则扫描，可在世界的人物页单独停用。", style = MaterialTheme.typography.bodySmall) }
             }
+            if (character?.sourceJson != null && !isEditing) item {
+                TextButton({ showCardNotes = !showCardNotes }) {
+                    Text(if (showCardNotes) "收起酒馆资料说明" else "酒馆资料说明", style = MaterialTheme.typography.labelMedium)
+                }
+                if (showCardNotes) Text("原卡的作者备注、备用开场和扩展配置已保留。加入世界后会接入随卡世界书。正则、脚本及媒体资源的执行情况见导入时的兼容说明。",
+                    Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall)
+            }
         }
+    }
+    if (showCoverSources) AlertDialog(onDismissRequest = { showCoverSources = false }, title = { Text("更换封面") },
+        text = { Column {
+            TextButton({ showCoverSources = false; chooseCover() }) { Text("从本地上传") }
+            TextButton({ showCoverSources = false; galleryPicker = CharacterGalleryPickerMode.COVER }) { Text("从图库选择") }
+            TextButton({ showCoverSources = false; galleryPicker = CharacterGalleryPickerMode.BOUND_COVER },
+                enabled = boundImages.isNotEmpty()) { Text("从专属图库选择") }
+            if (!character?.avatarPath.isNullOrBlank()) TextButton({
+                showCoverSources = false; viewModel.setCover(characterId, null)
+            }) { Text("移除封面") }
+        } }, confirmButton = { TextButton({ showCoverSources = false }) { Text("关闭") } })
+    galleryPicker?.let { mode ->
+        val images = if (mode == CharacterGalleryPickerMode.BOUND_COVER) boundImages else allImages.filterNot { it.archived }
+        CharacterGalleryPicker(mode, images, galleryCategories, memberships, viewModel,
+            onBind = { chosenImages, chosenCategories ->
+                viewModel.bindGallery(characterId, chosenImages, chosenCategories) { galleryPicker = null }
+            }, onCover = { viewModel.setGalleryCover(characterId, it) { galleryPicker = null } },
+            onClose = { galleryPicker = null })
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { if (!deleting) confirmDelete = false },
@@ -203,12 +256,42 @@ fun CharacterDetailScreen(
 }
 
 @Composable
+private fun CharacterHeader(name: String, cover: String?, summary: String, busy: Boolean, feedback: String?,
+    onChoose: () -> Unit, onEdit: (() -> Unit)?) {
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val frame = Modifier.width(80.dp).height(104.dp).clip(MaterialTheme.shapes.medium)
+                    .clickable(enabled = !busy, onClickLabel = "更换封面", onClick = onChoose)
+                if (cover.isNullOrBlank()) Surface(frame, color = MaterialTheme.colorScheme.surface) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Person, "选择人物封面", Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                } else ShelfCover(cover, name, name.hashCode(), frame)
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (summary.isNotBlank()) TierHighlightedText(summary, style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    TextButton(onChoose, enabled = !busy, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                        Text(if (cover.isNullOrBlank()) "选择封面" else "更换封面")
+                    }
+                }
+                if (onEdit != null) IconButton(onEdit, enabled = !busy) { Icon(Icons.Default.Edit, "编辑人物资料") }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            feedback?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
 private fun DetailCard(label: String, content: String) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
-            Text(content, style = MaterialTheme.typography.bodyMedium)
+            TierHighlightedText(content, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

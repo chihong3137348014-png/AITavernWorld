@@ -85,7 +85,8 @@ fun ShelfSearch(value: String, onValueChange: (String) -> Unit, label: String) {
     OutlinedTextField(value, onValueChange, Modifier.fillMaxWidth(), singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); keyboard?.hide() }),
-        label = { Text(label) }, leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(21.dp)) },
+        label = { Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Outlined.Search, null, Modifier.size(21.dp)) },
         trailingIcon = { if (value.isNotEmpty()) IconButton(onClick = { onValueChange("") }) {
             Icon(Icons.Outlined.Close, "清除搜索", Modifier.size(20.dp))
         } }, shape = RoundedCornerShape(16.dp), colors = OutlinedTextFieldDefaults.colors(

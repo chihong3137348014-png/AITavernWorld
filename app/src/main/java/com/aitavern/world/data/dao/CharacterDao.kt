@@ -74,7 +74,28 @@ abstract class CharacterDao {
         if (readRow(id) == null) return
         deleteWorldBindings(id)
         deleteById(id)
+        clearGalleryBindings(id)
     }
+
+    @Transaction
+    open suspend fun clearGalleryBindings(id: String) {
+        if (readRow(id) != null || readImportedRow(id) != null) return
+        deleteGalleryCategoryBindings(id)
+        deleteGalleryExclusions(id)
+        deleteGalleryImageBindings(id)
+    }
+
+    @Query("SELECT id FROM imported_world_cards WHERE world_id = :worldId")
+    abstract suspend fun importedId(worldId: String): String?
+
+    @Query("DELETE FROM gallery_character_categories WHERE characterId = :id")
+    protected abstract suspend fun deleteGalleryCategoryBindings(id: String)
+
+    @Query("DELETE FROM gallery_character_image_exclusions WHERE characterId = :id")
+    protected abstract suspend fun deleteGalleryExclusions(id: String)
+
+    @Query("DELETE FROM gallery_bindings WHERE targetType = 'CHARACTER' AND targetId = :id")
+    protected abstract suspend fun deleteGalleryImageBindings(id: String)
 
     @Query("DELETE FROM world_characters WHERE character_id = :id")
     protected abstract suspend fun deleteWorldBindings(id: String)

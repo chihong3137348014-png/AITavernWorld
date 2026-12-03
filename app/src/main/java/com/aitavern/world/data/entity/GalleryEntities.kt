@@ -8,7 +8,13 @@ import androidx.room.PrimaryKey
 import kotlinx.serialization.Serializable
 
 enum class GalleryAssetType(val label: String) {
-    BACKGROUND("背景图"), CHARACTER("人物图"), CG("剧情 CG"), COMMON_POOL("兜底池"),
+    BACKGROUND("背景图"), CHARACTER("人物图"), CG("剧情 CG"), COMMON_POOL("兜底池");
+
+    val libraryLabel: String get() = when (this) {
+        CG -> "CG插画"
+        COMMON_POOL -> "历史分类"
+        else -> label
+    }
 }
 
 internal fun GalleryImageEntity.availableIn(world: String?) =
@@ -44,17 +50,24 @@ data class GalleryImageEntity(
     @ColumnInfo(defaultValue = "0") val isInPublicPool: Boolean = false,
 )
 
-@Serializable
-@Entity(tableName = "gallery_tags", indices = [Index(value = ["name"], unique = true)])
-data class GalleryTagEntity(@PrimaryKey val id: String, val name: String, val colorHex: String?, val createdAt: Long)
-
-@Serializable
-@Entity(tableName = "gallery_image_tags", primaryKeys = ["imageId", "tagId"], indices = [Index("tagId")],
+@Entity(tableName = "gallery_image_categories", primaryKeys = ["imageId", "categoryId"], indices = [Index("categoryId")],
     foreignKeys = [
         ForeignKey(entity = GalleryImageEntity::class, parentColumns = ["id"], childColumns = ["imageId"], onDelete = ForeignKey.CASCADE),
-        ForeignKey(entity = GalleryTagEntity::class, parentColumns = ["id"], childColumns = ["tagId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = GalleryCategoryEntity::class, parentColumns = ["id"], childColumns = ["categoryId"], onDelete = ForeignKey.CASCADE),
     ])
-data class GalleryImageTagCrossRef(val imageId: String, val tagId: String)
+data class GalleryImageCategoryCrossRef(val imageId: String, val categoryId: String)
+
+@Entity(tableName = "gallery_character_categories", primaryKeys = ["characterId", "categoryId"], indices = [Index("categoryId")],
+    foreignKeys = [
+        ForeignKey(entity = GalleryCategoryEntity::class, parentColumns = ["id"], childColumns = ["categoryId"], onDelete = ForeignKey.CASCADE),
+    ])
+data class GalleryCharacterCategoryEntity(val characterId: String, val categoryId: String)
+
+@Entity(tableName = "gallery_character_image_exclusions", primaryKeys = ["characterId", "imageId"], indices = [Index("imageId")],
+    foreignKeys = [
+        ForeignKey(entity = GalleryImageEntity::class, parentColumns = ["id"], childColumns = ["imageId"], onDelete = ForeignKey.CASCADE),
+    ])
+data class GalleryCharacterImageExclusionEntity(val characterId: String, val imageId: String)
 
 @Serializable
 @Entity(tableName = "gallery_bindings", indices = [Index("imageId")],
@@ -66,7 +79,7 @@ data class GalleryBindingEntity(
 )
 
 @Serializable
-@Entity(tableName = "message_illustrations", primaryKeys = ["messageId", "paragraphKey"],
+@Entity(tableName = "message_illustrations", primaryKeys = ["messageId", "paragraphKey", "slot"],
     indices = [Index("branchId"), Index("imageId")], foreignKeys = [
         ForeignKey(entity = MessageEntity::class, parentColumns = ["id"], childColumns = ["messageId"], onDelete = ForeignKey.CASCADE),
         ForeignKey(entity = GalleryImageEntity::class, parentColumns = ["id"], childColumns = ["imageId"], onDelete = ForeignKey.CASCADE),
@@ -74,6 +87,7 @@ data class GalleryBindingEntity(
 data class MessageIllustrationEntity(
     val messageId: String, val branchId: String, val paragraphKey: String, val paragraphIndex: Int,
     val imageId: String, val caption: String?, val triggerType: String, val targetId: String?, val createdAt: Long,
+    @ColumnInfo(defaultValue = "0") val slot: Int = 0,
 )
 
 @Serializable

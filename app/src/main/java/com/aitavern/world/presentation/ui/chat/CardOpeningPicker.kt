@@ -23,9 +23,10 @@ import com.aitavern.world.domain.model.StRegexScript
 internal fun CardOpeningPicker(
     name: String, user: String, openings: List<CardOpening>, rules: List<StRegexScript>,
     settings: ReplyDisplaySettings, busy: Boolean, onStart: (Int) -> Unit, onClose: () -> Unit,
+    openDedicatedPage: Boolean = false,
 ) {
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
-    var dedicated by rememberSaveable { mutableStateOf(false) }
+    var dedicated by rememberSaveable { mutableStateOf(openDedicatedPage) }
     val listState = key(selected, dedicated) { rememberLazyListState() }
     val labels = remember(openings, rules) {
         val rule = rules.firstOrNull(SceneCard::hostRule)

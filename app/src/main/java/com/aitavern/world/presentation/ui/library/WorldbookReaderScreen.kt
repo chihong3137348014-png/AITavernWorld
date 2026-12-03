@@ -4,6 +4,8 @@ import com.aitavern.world.presentation.ui.common.SubpageToolbar
 import com.aitavern.world.presentation.ui.common.TideAccent
 import com.aitavern.world.presentation.ui.common.SubpagePanel
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -21,8 +23,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.aitavern.world.data.entity.WorldbookEntryEntity
+import com.aitavern.world.domain.engine.worldbook.WorldbookTemplates
 import com.aitavern.world.presentation.ui.common.AppIcons
 import com.aitavern.world.presentation.viewmodel.WorldbookReaderViewModel
+import com.aitavern.world.presentation.viewmodel.WorldbookTemplateViewModel
 import kotlinx.serialization.json.*
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
@@ -35,6 +40,8 @@ fun WorldbookReaderScreen(onBack: () -> Unit, onCreateWorld: () -> Unit,
     val worlds by model.worlds.collectAsState()
     val saving by model.saving.collectAsState()
     val feedback by model.feedback.collectAsState()
+    val templateModel: WorldbookTemplateViewModel = hiltViewModel()
+    var previewEntry by remember { mutableStateOf<WorldbookEntryEntity?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var chooseWorld by rememberSaveable { mutableStateOf(false) }
     val focus = LocalFocusManager.current
@@ -117,7 +124,9 @@ fun WorldbookReaderScreen(onBack: () -> Unit, onCreateWorld: () -> Unit,
                                     Text(if (!entry.isEnabled) "已停用" else if (entry.isConstant) "常驻" else "条件触发",
                                         Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Text(entry.content.lineSequence().filter { it.isNotBlank() }.joinToString(" ").trim(),
+                                if (WorldbookTemplates.supports(entry)) {
+                                    TextButton(onClick = { previewEntry = entry }) { Text("预览模板结果") }
+                                } else Text(entry.content.lineSequence().filter { it.isNotBlank() }.joinToString(" ").trim(),
                                     maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(if (model.isBuiltIn) "阅读正文与设置  ›" else "编辑正文与设置  ›", color = MaterialTheme.colorScheme.primary,
                                     style = MaterialTheme.typography.labelLarge)
@@ -127,6 +136,14 @@ fun WorldbookReaderScreen(onBack: () -> Unit, onCreateWorld: () -> Unit,
                 }
             }
         }
+    }
+    previewEntry?.let { entry ->
+        val output by produceState<String?>(null, entry) { value = templateModel.preview(entry) }
+        AlertDialog(onDismissRequest = { previewEntry = null }, title = { Text(entry.name) }, text = {
+            val rendered = output
+            if (rendered == null) CircularProgressIndicator()
+            else Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text(rendered) }
+        }, confirmButton = { TextButton(onClick = { previewEntry = null }) { Text("关闭") } })
     }
     if (chooseWorld) AlertDialog(onDismissRequest = { if (!saving) chooseWorld = false },
         title = { Text("加入哪个世界？") }, text = {

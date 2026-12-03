@@ -22,6 +22,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.aitavern.world.data.entity.MessageEntity
 import com.aitavern.world.domain.engine.module.SpecialFormats
+import com.aitavern.world.domain.engine.worldbook.WorldbookTemplates
+import com.aitavern.world.domain.engine.worldbook.WorldbookTemplateResult
 import com.aitavern.world.domain.model.GenerationStatus
 import com.aitavern.world.domain.model.MessageRole
 import com.aitavern.world.domain.model.StRegexScript
@@ -30,6 +32,7 @@ import com.aitavern.world.domain.model.itemsGainedIn
 import com.aitavern.world.domain.engine.worldstate.ItemTextLink
 import com.aitavern.world.presentation.ui.common.*
 import com.aitavern.world.presentation.viewmodel.ChatViewModel
+import com.aitavern.world.presentation.viewmodel.WorldbookTemplateViewModel
 import com.aitavern.world.util.TimeUtil
 import kotlinx.coroutines.launch
 
@@ -43,7 +46,8 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
     onStoryChanged: (String) -> Unit = {},
     onOpenItem: (String, String) -> Unit,
     onOpenDuoPreset: () -> Unit = {}, onOpenConnections: () -> Unit = {},
-    openFormats: Boolean = false, onFormatsOpened: () -> Unit = {}, onOpenGalleryIndex: () -> Unit = {}) {
+    openFormats: Boolean = false, onFormatsOpened: () -> Unit = {}, onOpenGalleryIndex: () -> Unit = {},
+    overviewOpening: Int? = null, onOverviewOpeningHandled: () -> Unit = {}, onManagePrompts: (() -> Unit)? = null) {
     val galleryModel: com.aitavern.world.presentation.viewmodel.GalleryViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val galleryItems by remember(branchId) { galleryModel.chat.saved(branchId) }.collectAsState(initial = emptyMap())
     val galleryPreview by remember(branchId, worldId) { galleryModel.chat.preview(branchId, worldId) }.collectAsState(initial = emptyList())
@@ -51,6 +55,8 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
     val libraryImages by galleryModel.images.collectAsState()
     val galleryWeb = remember(worldId, libraryImages) { GalleryWebAssets(worldId, libraryImages, galleryModel.gallery.storage) }
     val messages by viewModel.messages.collectAsState()
+    val templateModel: WorldbookTemplateViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val statusEntries by remember(worldId) { templateModel.statusEntries(worldId) }.collectAsState(emptyList())
     val appearance: com.aitavern.world.presentation.viewmodel.WorldViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val covers by appearance.worldCovers.collectAsState()
     val opacities by appearance.worldBackgroundOpacities.collectAsState()
@@ -82,8 +88,12 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
     val cardOpenings by viewModel.cardOpenings.collectAsState()
     val openingBusy by viewModel.openingBusy.collectAsState()
     var showCardOpenings by rememberSaveable(worldId, branchId) { mutableStateOf(false) }
+    var openDedicatedPage by rememberSaveable(worldId, branchId) { mutableStateOf(false) }
     val loading by viewModel.isLoading.collectAsState()
     val error by viewModel.error.collectAsState()
+    val lastPromptBudget by viewModel.lastPromptBudget.collectAsState()
+    val promptBudgetError by viewModel.promptBudgetError.collectAsState()
+    var showPromptBudget by rememberSaveable(worldId, branchId) { mutableStateOf(false) }
     val storySnapshot by viewModel.storySnapshot.collectAsState()
     val inventory by viewModel.inventory.collectAsState()
     val questNotices = remember(inventory.gameplay.quests) { inventory.gameplay.quests.notices.groupBy { it.messageId } }
@@ -140,7 +150,15 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
             .mapIndexed { depth, message -> message.id to depth }.toMap()
     }
     val canJump by remember { derivedStateOf { listState.canScrollForward } }
-    LaunchedEffect(worldId, branchId) { viewModel.loadChat(worldId, branchId) }
+    LaunchedEffect(worldId, branchId) {
+        viewModel.loadChat(worldId, branchId, overviewOpening) { dedicated ->
+            onOverviewOpeningHandled()
+            if (dedicated) {
+                openDedicatedPage = true
+                showCardOpenings = true
+            }
+        }
+    }
     LaunchedEffect(usedItemMessageId, messages, loading, busy) {
         if (usedItemMessageId.isNotBlank() && !loading && !busy && messages.any { it.id == usedItemMessageId }) {
             if (viewModel.replyToUsedItem(usedItemMessageId)) onUsedItemHandled()
@@ -204,6 +222,10 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
                             onClick = { toolbarMenu = false; showBackground = true }, leadingIcon = { Icon(Icons.Outlined.Image, null) })
                         DropdownMenuItem(text = { Text("阅读设置") }, onClick = { toolbarMenu = false; showReading = true }, leadingIcon = { Icon(Icons.Outlined.TextFields, null) })
                         DropdownMenuItem(text = { Text("人设与作者注释") }, onClick = { toolbarMenu = false; showIdentity = true }, leadingIcon = { Icon(Icons.Outlined.Person, null) })
+                        if (lastPromptBudget != null) DropdownMenuItem(text = { Text("提示词预算") },
+                            onClick = { toolbarMenu = false; showPromptBudget = true })
+                        if (onManagePrompts != null) DropdownMenuItem(text = { Text("提示词管理") },
+                            onClick = { toolbarMenu = false; onManagePrompts() })
                         Divider()
                         DropdownMenuItem(text = { Text("回溯上一轮") }, enabled = messages.isNotEmpty() && !loading && !resetting,
                             onClick = { toolbarMenu = false; rewindToStart = false }, leadingIcon = { Icon(Icons.Outlined.Undo, null) })
@@ -288,6 +310,24 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
                         onCardDraft = ({ action: String ->
                             if (inputText.isBlank() || inputText == action) inputText = action else formatDraft = action
                         }).takeIf { !busy && !resetting && !loading && latestPlayableId == message.id })
+                    if (message.role == "ASSISTANT" && message.worldId == worldId && message.branchId == branchId && statusEntries.isNotEmpty()) {
+                        val variables = remember(message.metadata) { WorldbookTemplates.variables(message) }
+                        if (variables != null) {
+                            for (entry in statusEntries.filter { it.worldId == worldId }) key(entry.id) {
+                                var result by remember(entry, variables) { mutableStateOf<WorldbookTemplateResult?>(null) }
+                                LaunchedEffect(entry, variables) { result = templateModel.templates.render(entry, variables) }
+                                result?.let { rendered ->
+                                    val text = rendered.text?.let(WorldbookTemplates::statusText) ?: rendered.error.orEmpty()
+                                    if (text.isNotBlank()) OutlinedCard(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(entry.name, style = MaterialTheme.typography.titleSmall)
+                                            Text(text, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     for (notice in questNotices[message.id].orEmpty()) {
                         Spacer(Modifier.height(12.dp))
                         com.aitavern.world.presentation.ui.module.QuestNoticeCard(notice,
@@ -313,10 +353,19 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
     }
     if (showBackground && coverPath != null) WorldBackgroundDialog(coverPath, backgroundOpacity,
         { showBackground = false }, { appearance.setWorldBackgroundOpacity(worldId, it) })
-    if (showCardOpenings && cardOpenings.isNotEmpty() && messages.isEmpty()) {
+    (promptBudgetError ?: lastPromptBudget?.takeIf { showPromptBudget })?.let { report ->
+        val closeBudget = {
+            showPromptBudget = false
+            viewModel.promptBudgetError.value = null
+        }
+        PromptBudgetDialog(report, onManagePrompts = onManagePrompts?.let { open ->
+            { closeBudget(); open() }
+        }, onDismiss = closeBudget)
+    }
+    if (showCardOpenings && !loading && cardOpenings.isNotEmpty() && messages.isEmpty()) {
         CardOpeningPicker(worldName, conversationSettings.userName, cardOpenings, displayRules, displaySettings,
-            openingBusy, { index -> viewModel.chooseCardOpening(index) { showCardOpenings = false } },
-            { showCardOpenings = false })
+            openingBusy, { index -> viewModel.chooseCardOpening(index) { showCardOpenings = false; openDedicatedPage = false } },
+            { showCardOpenings = false; openDedicatedPage = false }, openDedicatedPage)
     }
     if (showFormats && formatsEnabled) SpecialFormatLauncher(if (busy || loading || resetting) null else { command ->
         val requested = SpecialFormats.Kind.values().firstOrNull { it.command == command }

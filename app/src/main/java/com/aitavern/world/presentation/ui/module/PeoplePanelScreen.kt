@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aitavern.world.presentation.viewmodel.PeoplePanelViewModel
 import com.aitavern.world.presentation.ui.common.AppIcons
+import com.aitavern.world.presentation.ui.common.TierHighlightedText
+import com.aitavern.world.presentation.ui.common.tierCardBorder
 import java.text.DateFormat
 import java.util.Date
 
@@ -38,7 +40,7 @@ fun PeoplePanelScreen(onBack: () -> Unit, onOpen: (String, String, String) -> Un
     val editing = model.mode == "edit"
     fun back() { if (!saving) { if (dirty) discard = true else onBack() } }
     androidx.activity.compose.BackHandler { back() }
-    Scaffold(topBar = { SubpageToolbar(accent = TideAccent.LILAC, title = { Text(if (editing) "编辑人物资料" else person?.name ?: "人物探视") },
+    Scaffold(topBar = { SubpageToolbar(accent = TideAccent.LILAC, title = { TierHighlightedText(if (editing) "编辑人物资料" else person?.name ?: "人物探视") },
         navigationIcon = { IconButton(onClick = { back() }, enabled = !saving) { Icon(AppIcons.Back, "返回") } },
         actions = { if (person != null && !editing && person.settingsHash == state.settingsHash)
             TextButton(onClick = { onOpen(person.id, state.branchId, "edit") }) { Text("编辑") } }) },
@@ -79,8 +81,8 @@ fun PeoplePanelScreen(onBack: () -> Unit, onOpen: (String, String, String) -> Un
                     if (people.isEmpty()) item { Text(if (query.isNotBlank()) "没有找到这个人物" else "暂时没有已更新的资料。继续剧情后副 AI 会更新，也可以点击上方重试。") }
                     items(people, key = { it.id }) { row -> OutlinedCard(onClick = { onOpen(row.id, state.branchId, "") }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(row.name, style = MaterialTheme.typography.titleMedium)
-                            Text("${row.fields["种族"].orEmpty()} · ${row.fields["年龄"].orEmpty()}")
+                            TierHighlightedText(row.name, style = MaterialTheme.typography.titleMedium)
+                            TierHighlightedText("${row.fields["种族"].orEmpty()} · ${row.fields["年龄"].orEmpty()}")
                             Text("最后记录地点 · ${row.location}", style = MaterialTheme.typography.bodySmall)
                             if (row.settingsHash != state.settingsHash) Text("旧记录 · 待新设定核对", color = MaterialTheme.colorScheme.primary)
                             Text("查看人物面板", color = MaterialTheme.colorScheme.primary)
@@ -106,9 +108,13 @@ fun PeoplePanelScreen(onBack: () -> Unit, onOpen: (String, String, String) -> Un
                                     Text("锁定${field.key}", Modifier.padding(start = 10.dp))
                                 }
                             } else {
-                                Text(field.key + if (field.key in person.locked) " · 已锁定" else if (field.key in person.supplemented) " · AI补全" else "",
-                                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                                Text(field.value.ifBlank { "未记录" }, style = MaterialTheme.typography.bodyLarge)
+                                OutlinedCard(Modifier.fillMaxWidth(), border = tierCardBorder(field.value, field.value)) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(field.key + if (field.key in person.locked) " · 已锁定" else if (field.key in person.supplemented) " · AI补全" else "",
+                                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                                        TierHighlightedText(field.value.ifBlank { "未记录" }, tier = field.value, style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                }
                             }
                         }
                     }

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aitavern.world.domain.model.DiagnosticEvent
 import com.aitavern.world.domain.model.MacroDiagnostics
+import com.aitavern.world.presentation.ui.chat.PromptBudgetDialog
 import com.aitavern.world.presentation.ui.common.AppIcons
 import com.aitavern.world.presentation.viewmodel.DiagnosticsViewModel
 import java.time.Instant
@@ -28,11 +29,12 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiagnosticsScreen(onBack: () -> Unit, model: DiagnosticsViewModel = hiltViewModel()) {
+fun DiagnosticsScreen(onBack: () -> Unit, model: DiagnosticsViewModel = hiltViewModel(), onManagePrompts: (() -> Unit)? = null) {
     val events by model.events.collectAsState(); val busy by model.busy.collectAsState()
     val loading by model.loading.collectAsState(); val error by model.storageError.collectAsState(); val status by model.status.collectAsState()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }; var filter by rememberSaveable { mutableStateOf("全部") }
     var clear by rememberSaveable { mutableStateOf(false) }
+    var showBudget by rememberSaveable { mutableStateOf(false) }
     val detail = events.firstOrNull { it.id == selected }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(model::export) }
     val snackbar = remember { SnackbarHostState() }
@@ -68,6 +70,9 @@ fun DiagnosticsScreen(onBack: () -> Unit, model: DiagnosticsViewModel = hiltView
             } else {
                 item { Text(detail.summary, style = MaterialTheme.typography.titleLarge)
                     Text("${timeLabel(detail.time)}\n阶段：${stageLabel(detail.stage)}\n职责：${detail.role ?: "应用"}\n代码：${detail.code}\n编号：${detail.id}", Modifier.padding(top = 12.dp)) }
+                if (detail.promptBudget != null) item {
+                    OutlinedButton(onClick = { showBudget = true }) { Text("查看提示词预算") }
+                }
                 detail.macros.forEachIndexed { index, problem -> item(key = "macro-$index") {
                     OutlinedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(problem.macro, style = MaterialTheme.typography.titleMedium)
@@ -81,6 +86,11 @@ fun DiagnosticsScreen(onBack: () -> Unit, model: DiagnosticsViewModel = hiltView
                 item { Text("应用 ${detail.appVersion} · ${detail.build}\nAndroid API ${detail.androidApi}", style = MaterialTheme.typography.bodySmall) }
             }
         }
+    }
+    detail?.promptBudget?.takeIf { showBudget }?.let { budget ->
+        PromptBudgetDialog(budget, onManagePrompts = onManagePrompts?.let { open ->
+            { showBudget = false; open() }
+        }) { showBudget = false }
     }
     if (clear) AlertDialog(onDismissRequest = { clear = false }, title = { Text("清空错误日志？") },
         text = { Text("仅清除诊断记录。世界、预设和聊天保留。") }, confirmButton = {

@@ -62,7 +62,9 @@ class WorldRepository @Inject constructor(
             worldbooks.detachWorld(id)
             database.worldCharacterDao().deleteByWorld(id)
             val images = gallery.removeWorldGallery(id)
+            val imported = database.characterDao().importedId(id)
             worldDao.delete(world)
+            if (imported != null) database.characterDao().clearGalleryBindings(imported)
             images
         } ?: return false
         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gallery.clearRemovedFiles(removed) }

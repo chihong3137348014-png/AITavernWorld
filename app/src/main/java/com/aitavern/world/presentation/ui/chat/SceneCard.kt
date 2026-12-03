@@ -7,6 +7,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.aitavern.world.domain.model.StRegexScript
+import com.aitavern.world.presentation.ui.common.TierHighlightedText
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal data class SceneCard(val fields: List<Pair<String, String>>, val image: String?, val title: String = "场景面板") {
@@ -53,11 +54,11 @@ internal fun SceneCardView(card: SceneCard) {
             val label = card.character.ifBlank { card.title }
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TierHighlightedText(label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Text(if (expanded) "收起" else "展开")
                 }
             }
-            if (card.location.isNotBlank()) Text(card.location, style = MaterialTheme.typography.labelLarge,
+            if (card.location.isNotBlank()) TierHighlightedText(card.location, style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary)
             if (expanded) {
                 card.image?.let { RemoteReplyImage(it, label, autoLoad = true) }
@@ -65,7 +66,7 @@ internal fun SceneCardView(card: SceneCard) {
                     if (name == "角色" || (name == "图片" && card.image != null) || name == "地点") continue
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(value, style = MaterialTheme.typography.bodyMedium)
+                        TierHighlightedText(value, tier = value, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

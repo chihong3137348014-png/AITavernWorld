@@ -6,11 +6,14 @@ import com.aitavern.world.data.dao.CharacterDao
 import com.aitavern.world.data.repository.CharacterRepository
 import com.aitavern.world.data.dao.WorldCharacterDao
 import com.aitavern.world.data.entity.CharacterEntity
+import com.aitavern.world.data.entity.GalleryImageEntity
+import com.aitavern.world.data.repository.GalleryRepository
 import com.aitavern.world.domain.engine.worldstate.WorldStateEngine
 import com.aitavern.world.domain.model.ActionSource
 import com.aitavern.world.domain.model.ActionType
 import com.aitavern.world.domain.model.WorldAction
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +30,7 @@ class CharacterViewModel @Inject constructor(
     private val worldCharacterDao: WorldCharacterDao,
     private val worldStateEngine: WorldStateEngine,
     private val covers: com.aitavern.world.data.repository.WorldCoverRepository,
+    val gallery: GalleryRepository,
     private val workshop: com.aitavern.world.data.repository.WorkshopCreationRepository? = null
 ) : ViewModel() {
 
@@ -45,6 +49,66 @@ class CharacterViewModel @Inject constructor(
     val editError = MutableStateFlow<String?>(null)
     val savingCover = MutableStateFlow(false)
     val coverFeedback = MutableStateFlow<String?>(null)
+    val galleryBusy = MutableStateFlow(false)
+    val galleryFeedback = MutableStateFlow<String?>(null)
+
+    fun bindGallery(id: String, imageIds: Set<String>, categoryIds: Set<String>, onBound: () -> Unit) = galleryOperation {
+        check(characterDao.getById(id) != null) { "人物已不存在" }
+        val first = gallery.bindCharacter(id, imageIds, categoryIds)
+        galleryFeedback.value = "已绑定到人物图库"
+        if (first != null && !savingCover.value && characterDao.getById(id)?.avatarPath.isNullOrBlank()) {
+            savingCover.value = true
+            try {
+                saveGalleryCover(id, first)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                coverFeedback.value = "图片已绑定，封面设置失败：${error.message ?: "无法读取图片"}"
+            } finally { savingCover.value = false }
+        }
+        onBound()
+    }
+
+    fun unbindGalleryImage(id: String, imageId: String) = galleryOperation {
+        gallery.unbindCharacterImage(id, imageId)
+        galleryFeedback.value = "已解除图片绑定"
+    }
+
+    fun unbindGalleryCategory(id: String, categoryId: String) = galleryOperation {
+        gallery.unbindCharacterCategory(id, categoryId)
+        galleryFeedback.value = "已解除子分类绑定"
+    }
+
+    fun setGalleryCover(id: String, image: GalleryImageEntity, onSaved: () -> Unit = {}) = viewModelScope.launch {
+        if (savingCover.value || _isLoading.value) return@launch
+        savingCover.value = true
+        try {
+            saveGalleryCover(id, image)
+            onSaved()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            coverFeedback.value = error.message ?: "封面修改失败"
+        } finally { savingCover.value = false }
+    }
+
+    private fun galleryOperation(action: suspend () -> Unit) = viewModelScope.launch {
+        if (galleryBusy.value || _isLoading.value) return@launch
+        galleryBusy.value = true
+        try {
+            action()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            galleryFeedback.value = error.message ?: "图库操作失败"
+        } finally { galleryBusy.value = false }
+    }
+
+    private suspend fun saveGalleryCover(id: String, image: GalleryImageEntity) {
+        covers.setCharacterGalleryCover(id, { gallery.storage.open(image) }) { characterDao.replaceAvatar(id, it) }
+        if (_currentCharacter.value?.id == id) _currentCharacter.value = characterDao.getById(id)
+        coverFeedback.value = "人物封面已更新"
+    }
 
     fun setCover(id: String, uri: android.net.Uri?) = viewModelScope.launch {
         if (savingCover.value || _isLoading.value) return@launch
@@ -116,7 +180,7 @@ class CharacterViewModel @Inject constructor(
     }
 
     fun deleteCharacter(id: String, onDeleted: () -> Unit) {
-        if (_isLoading.value || refining.value || savingCover.value) return
+        if (_isLoading.value || refining.value || savingCover.value || galleryBusy.value) return
         _isLoading.value = true
         editError.value = null
         viewModelScope.launch {

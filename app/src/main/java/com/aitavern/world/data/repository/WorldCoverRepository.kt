@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
@@ -56,7 +57,10 @@ class WorldCoverRepository @Inject constructor(@ApplicationContext private val c
     }
 
     suspend fun setCharacterCover(id: String, uri: Uri, persist: suspend (String) -> String?) =
-        withNewCover("character:$id", uri) { target -> deleteCharacterCoverFile(id, persist(target.absolutePath)) }
+        setCharacterGalleryCover(id, { context.contentResolver.openInputStream(uri) }, persist)
+
+    suspend fun setCharacterGalleryCover(id: String, load: () -> InputStream?, persist: suspend (String) -> String?) =
+        withNewCover("character:$id", load) { target -> deleteCharacterCoverFile(id, persist(target.absolutePath)) }
 
     suspend fun removeCharacterCover(id: String, persist: suspend () -> String?) = withContext(Dispatchers.IO) {
         mutex.withLock { withContext(NonCancellable) { deleteCharacterCoverFile(id, persist()) } }
@@ -72,7 +76,10 @@ class WorldCoverRepository @Inject constructor(@ApplicationContext private val c
             file.delete()
     }
 
-    private suspend fun withNewCover(key: String, uri: Uri, commit: suspend (File) -> Unit) = withContext(Dispatchers.IO) {
+    private suspend fun withNewCover(key: String, uri: Uri, commit: suspend (File) -> Unit) =
+        withNewCover(key, { context.contentResolver.openInputStream(uri) }, commit)
+
+    private suspend fun withNewCover(key: String, load: () -> InputStream?, commit: suspend (File) -> Unit) = withContext(Dispatchers.IO) {
         mutex.withLock {
             require(key.isNotBlank()) { "这张卡已不存在" }
             check(directory.isDirectory || directory.mkdirs()) { "无法保存封面" }
@@ -80,7 +87,7 @@ class WorldCoverRepository @Inject constructor(@ApplicationContext private val c
             val target = File(directory, "${coverPrefix(key)}-${UUID.randomUUID()}.jpg")
             var committed = false
             try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
+                load()?.use { input ->
                     raw.outputStream().use { output ->
                         val buffer = ByteArray(8192)
                         var total = 0L

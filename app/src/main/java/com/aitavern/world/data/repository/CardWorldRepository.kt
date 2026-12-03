@@ -6,6 +6,7 @@ import com.aitavern.world.data.database.AppDatabase
 import com.aitavern.world.data.entity.*
 import com.aitavern.world.domain.engine.version.VersionEngine
 import com.aitavern.world.domain.model.ImportedWorldSetting
+import com.aitavern.world.domain.model.NativeWorldOpening
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -65,20 +66,48 @@ class CardWorldRepository @Inject constructor(
         return database.characterDao().getById(binding.characterId)
     }
 
-    suspend fun start(world: String, branch: String, index: Int, user: String) = database.withTransaction {
+    suspend fun openingsForWorld(world: WorldEntity): List<CardOpening> {
+        val card = character(world.id)
+        return if (card != null) openings(card) else nativeOpenings(world)
+    }
+
+    suspend fun canStart(world: String, branch: String): Boolean {
         require(database.chatBranchDao().getById(branch)?.worldId == world) { "开场不属于当前分支" }
-        require(database.messageDao().getByBranch(branch).none { it.role == "USER" || it.role == "ASSISTANT" }) { "这个分支已经开始" }
+        return database.messageDao().getByBranch(branch).none { it.role == "USER" || it.role == "ASSISTANT" }
+    }
+
+    suspend fun start(world: String, branch: String, index: Int, user: String) = database.withTransaction {
+        require(canStart(world, branch)) { "这个分支已经开始" }
         val card = character(world) ?: error("这个世界的原角色卡已移除")
-        val opening = openings(card).getOrNull(index)?.takeUnless { it.customPage } ?: error("请选择有效的开场")
-        val content = renderOpening(opening.source, user, card.name)
+        saveOpening(world, branch, index, user, openings(card), card)
+    }
+
+    suspend fun startFromOverview(world: String, branch: String, index: Int, user: String): Boolean =
+        database.withTransaction {
+            if (!canStart(world, branch)) return@withTransaction false
+            val card = character(world)
+            val openings = if (card != null) openings(card) else {
+                nativeOpenings(database.worldDao().getById(world) ?: error("这个世界已不存在"))
+            }
+            val selected = openings.getOrNull(index) ?: error("开场白已更改，请重新选择")
+            if (selected.customPage) return@withTransaction true
+            saveOpening(world, branch, index, user, openings, card)
+            false
+        }
+
+    private suspend fun saveOpening(world: String, branch: String, index: Int, user: String,
+        available: List<CardOpening>, card: CharacterEntity?,
+    ) {
+        val opening = available.getOrNull(index)?.takeUnless { it.customPage } ?: error("请选择有效的开场")
+        val content = if (card == null) opening.source else renderOpening(opening.source, user, card.name)
         val metadata = buildJsonObject {
-            put("cardOpening", index)
+            if (card == null) put("origin", "world-opening") else put("cardOpening", index)
             put("generationStatus", "COMPLETED")
             put("sourceOutput", opening.source)
         }
         val now = System.currentTimeMillis()
         database.messageDao().insert(MessageEntity(UUID.randomUUID().toString(), world, branch,
-            role = "ASSISTANT", characterId = card.id, content = content,
+            role = "ASSISTANT", characterId = card?.id, content = content,
             metadata = metadata.toString(), createdAt = now, updatedAt = now))
     }
 
@@ -89,6 +118,10 @@ class CardWorldRepository @Inject constructor(
         private val dataUri = Regex("""(?i)data:[a-z0-9.+-]+/[a-z0-9.+-]+(?:;[a-z0-9=.-]+)*;base64,[A-Za-z0-9+/_=-]{32,}""")
         private val hiddenComment = Regex("""(?s)\{\{\s*//.*?(?:\}\}|\z)""")
         private val controlCharacters = Regex("""[\p{Cc}&&[^\t\r\n]]""")
+
+        internal fun nativeOpenings(world: WorldEntity): List<CardOpening> =
+            NativeWorldOpening.opening(world.description).takeIf(String::isNotBlank)
+                ?.let { listOf(CardOpening("默认开场", it)) }.orEmpty()
 
         internal fun isImportedCard(instanceData: String): Boolean = runCatching {
             (Json.parseToJsonElement(instanceData) as? JsonObject)?.get("cardWorld") == JsonPrimitive(true)
@@ -141,7 +174,7 @@ class CardWorldRepository @Inject constructor(
         }
 
         internal fun openings(card: CharacterEntity): List<CardOpening> {
-            val raw = card.sourceJson?.let { Json.parseToJsonElement(it) as? JsonObject }
+            val raw = card.sourceJson?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
             val data = (raw?.get("data") as? JsonObject) ?: raw
             val alternates = (data?.get("alternate_greetings") as? JsonArray).orEmpty()
                 .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }

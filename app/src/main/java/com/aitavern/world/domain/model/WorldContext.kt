@@ -22,7 +22,8 @@ data class WorldContext(
     val worldDescription: String = "",
     val narrativeEnabled: Boolean = false,
     val storyMemory: String = "",
-    val macroVariables: Map<String, String> = emptyMap()
+    val macroVariables: Map<String, String> = emptyMap(),
+    val worldbookBudgetOmittedTokens: Int = 0,
 )
 
 data class WorldbookMatch(

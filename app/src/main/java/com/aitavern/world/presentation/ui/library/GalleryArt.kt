@@ -72,7 +72,7 @@ internal fun GalleryArt(image: GalleryImageEntity, storage: GalleryStorageManage
                     BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
                 }
             }.getOrNull()
-            decode(thumbnail) ?: if (!thumbnail && image.thumbnailPath != null) decode(true) else null
+            decode(thumbnail) ?: if (image.thumbnailPath != null) decode(!thumbnail) else null
         }
     }
     if (bitmap == null) Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
@@ -87,11 +87,8 @@ internal val GalleryImageEntity.aspect: Float
 
 @Composable
 internal fun GalleryInlineArt(image: GalleryImageEntity, storage: GalleryStorageManager) {
-    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val width = minOf(maxWidth, (360.dp * image.aspect).coerceAtLeast(1.dp))
-        val height = (width / image.aspect).coerceIn(1.dp, 360.dp)
-        GalleryArt(image, storage, Modifier.width(width).height(height), thumbnail = false)
-    }
+    GalleryArt(image, storage, Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 540.dp)
+        .aspectRatio(image.aspect), thumbnail = false)
 }
 
 @Composable

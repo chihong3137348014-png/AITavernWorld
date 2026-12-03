@@ -70,6 +70,7 @@ fun SettingsScreen(
         }
     }
     var showDisplayRules by remember { mutableStateOf(false) }
+    var showTierRules by rememberSaveable { mutableStateOf(false) }
     var showBackup by remember { mutableStateOf(false) }
     val loadBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.importBackup(it) }
@@ -129,6 +130,7 @@ fun SettingsScreen(
                 }
                 2 -> DataManagementTab(
                     onDisplayRules = { showDisplayRules = true },
+                    onTierRules = { showTierRules = true },
                     onExport = { if (!backupBusy) showBackup = true },
                     onImport = { if (!backupBusy) loadBackup.launch(arrayOf("application/zip", "application/json", "application/octet-stream")) }
                 )
@@ -137,6 +139,7 @@ fun SettingsScreen(
     }
 
     if (showDisplayRules) ReplyDisplaySettingsScreen(onBack = { showDisplayRules = false })
+    if (showTierRules) TierHighlightSettingsScreen(onBack = { showTierRules = false })
 
     connectionInitial?.let { initial ->
         val editorScope = rememberCoroutineScope()
@@ -264,7 +267,8 @@ private fun ProviderCard(
 private fun DataManagementTab(
     onExport: () -> Unit,
     onImport: () -> Unit,
-    onDisplayRules: () -> Unit
+    onDisplayRules: () -> Unit,
+    onTierRules: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -272,6 +276,7 @@ private fun DataManagementTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { SettingsItem(icon = Icons.Default.VisibilityOff, title = "正文隐藏规则", subtitle = "手动添加并预览要隐藏的段落", onClick = onDisplayRules) }
+        item { SettingsItem(icon = Icons.Default.Palette, title = "品阶高亮", subtitle = "设置关键词、文字颜色和流光", onClick = onTierRules) }
         item {
             SettingsItem(
                 icon = Icons.Default.Upload,

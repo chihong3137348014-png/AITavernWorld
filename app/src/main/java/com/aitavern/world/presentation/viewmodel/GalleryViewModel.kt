@@ -24,8 +24,7 @@ class GalleryViewModel @Inject constructor(
 ) : ViewModel() {
     val categories = gallery.categories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val images = gallery.images.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val tags = gallery.tags.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    val imageTags = gallery.imageTags.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val imageCategories = gallery.imageCategories.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val bindings = gallery.bindings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val unlocks = gallery.unlocks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val worlds = database.worldDao().observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -43,21 +42,21 @@ class GalleryViewModel @Inject constructor(
         finally { busy.value = false }
     }
 
-    fun importUris(uris: List<Uri>, category: String, world: String?, publicPool: Boolean = false) = run {
+    fun importUris(uris: List<Uri>, category: String, world: String?, publicPool: Boolean, categoryIds: List<String>) = run {
         var failed = 0
-        for (uri in uris.take(300)) try { gallery.importImage(uri, category, world, publicPool = publicPool) }
+        for (uri in uris.take(300)) try { gallery.importImage(uri, category, world, publicPool, categoryIds) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed++ }
         status.value = "已导入 ${uris.take(300).size - failed} 张，失败 $failed 张"
     }
 
-    fun importFolder(uri: Uri, category: String, world: String?, publicPool: Boolean = false) = run {
-        val (done, failed) = gallery.importDirectory(uri, category, world, publicPool = publicPool)
+    fun importFolder(uri: Uri, category: String, world: String?, publicPool: Boolean, categoryIds: List<String>) = run {
+        val (done, failed) = gallery.importDirectory(uri, category, world, publicPool, categoryIds)
         status.value = "已导入 $done 张，失败 $failed 张"
     }
 
-    fun importZip(uri: Uri, category: String, world: String?, publicPool: Boolean = false) = run {
-        val (done, failed) = gallery.importZip(uri, category, world, publicPool = publicPool)
+    fun importZip(uri: Uri, category: String, world: String?, publicPool: Boolean, categoryIds: List<String>) = run {
+        val (done, failed) = gallery.importZip(uri, category, world, publicPool, categoryIds)
         status.value = "已从图包导入 $done 张，失败 $failed 张"
     }
 

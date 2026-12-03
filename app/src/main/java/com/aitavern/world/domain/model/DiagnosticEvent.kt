@@ -10,7 +10,8 @@ data class DiagnosticEvent(
     val role: String? = null, val worldRef: String? = null, val branchRef: String? = null,
     val macros: List<MacroProblem> = emptyList(), val exceptionType: String? = null,
     val frames: List<String> = emptyList(), val fingerprint: String? = null,
-    val appVersion: String = "", val build: String = "20261101-unified-fix-1", val androidApi: Int = 0
+    val appVersion: String = "", val build: String = "20261101-unified-fix-1", val androidApi: Int = 0,
+    val promptBudget: PromptBudgetReport? = null,
 ) {
     fun sanitized() = copy(id = safe(id, 48), severity = if (severity == "WARNING") "WARNING" else "ERROR",
         stage = safe(stage, 40), code = safe(code, 64), summary = safe(summary, 160),

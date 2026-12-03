@@ -18,7 +18,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aitavern.world.data.entity.WorldEntity
+import com.aitavern.world.data.repository.CardOpening
 import com.aitavern.world.data.repository.CardWorldRepository
+import com.aitavern.world.domain.model.NativeWorldOpening
 import com.aitavern.world.domain.model.StorySnapshot
 import com.aitavern.world.domain.model.StoryPerson
 import com.aitavern.world.domain.model.StoryUpdate
@@ -33,7 +35,7 @@ fun WorldDetailScreen(
     worldId: String, viewModel: WorldViewModel,
     moduleViewModel: com.aitavern.world.presentation.viewmodel.ModuleViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
     characterViewModel: com.aitavern.world.presentation.viewmodel.CharacterViewModel = androidx.hilt.navigation.compose.hiltViewModel(),
-    onNavigateBack: () -> Unit, onEnterChat: (String) -> Unit,
+    onNavigateBack: () -> Unit, onEnterChat: (String, Int?) -> Unit,
     onNavigateToCharacters: () -> Unit, onNavigateToModules: () -> Unit, onOpenShop: (String) -> Unit = {}, onOpenInventory: (String) -> Unit = {},
     onOpenWorldbook: (String) -> Unit = {}, onOpenGameplay: (String) -> Unit = {}, onEditWorld: () -> Unit = {},
     onOpenCharacter: (String) -> Unit = {},
@@ -49,6 +51,12 @@ fun WorldDetailScreen(
     val playable = installed.filter { PlayableModule.fromInstance(it, library.find { m -> m.id == it.moduleId }?.moduleType) != null }
     val characters by characterViewModel.characters.collectAsState()
     val bindings by characterViewModel.worldCharacters.collectAsState()
+    val importedCard = bindings.any { it.worldId == worldId && it.isActive && CardWorldRepository.isImportedCard(it.instanceData) }
+    val openings by produceState(emptyList<CardOpening>(), world, importedCard) {
+        value = world?.takeIf { it.id == worldId }?.let { viewModel.openingPreviews(it) }.orEmpty()
+    }
+    var openingIndex by rememberSaveable(worldId) { mutableIntStateOf(0) }
+    val selectedOpening = openingIndex.coerceIn(0, openings.lastIndex.coerceAtLeast(0))
     val story by viewModel.storySnapshot.collectAsState()
     val branches by viewModel.branches.collectAsState()
     val branch by viewModel.activeBranch.collectAsState()
@@ -109,7 +117,8 @@ fun WorldDetailScreen(
                         Icon(Icons.Outlined.AltRoute, "选择剧情分支", Modifier.size(19.dp))
                         branch?.let { Spacer(Modifier.width(6.dp)); Text(it.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
-                    Button(onClick = { world?.let { onEnterChat(it.id) } }, enabled = world != null && branch != null,
+                    Button(onClick = { world?.let { onEnterChat(it.id, selectedOpening.takeIf { openings.isNotEmpty() }) } },
+                        enabled = world != null && branch != null,
                         modifier = Modifier.heightIn(min = 50.dp).weight(1.6f), shape = MaterialTheme.shapes.medium,
                         colors = if (immersive) ButtonDefaults.buttonColors(containerColor = TideCoverAction,
                             contentColor = TideCoverActionInk) else ButtonDefaults.buttonColors()) {
@@ -130,8 +139,8 @@ fun WorldDetailScreen(
             }
             when (tab) {
                 0 -> {
-                    val imported = bindings.any { CardWorldRepository.isImportedCard(it.instanceData) }
-                    HubTab(world, story, playable.size, imported, immersive) { tab = 2 }
+                    HubTab(world, story, playable.size, importedCard, immersive, openings, selectedOpening,
+                        onSelectOpening = { openingIndex = it }) { tab = 2 }
                 }
                 1 -> LazyColumn(contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     item { SubpagePanel(TideAccent.LILAC) {
@@ -149,10 +158,10 @@ fun WorldDetailScreen(
                         Card(onClick = { openDraft(StoryUpdate(npcs = listOf(person))) }, enabled = branch != null && !archiveBusy,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(person.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                                person.description?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                                TierHighlightedText(person.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                                person.description?.takeIf { it.isNotBlank() }?.let { TierHighlightedText(it, style = MaterialTheme.typography.bodyMedium) }
                                 person.details.forEach { (label, value) ->
-                                    if (value.isNotBlank()) Text("$label · $value", style = MaterialTheme.typography.bodyMedium)
+                                    if (value.isNotBlank()) TierHighlightedText("$label · $value", style = MaterialTheme.typography.bodyMedium)
                                 }
                                 person.locationKey?.let { Text("所在地点 · ${story.locations[it]?.name ?: "未知"}",
                                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
@@ -172,7 +181,7 @@ fun WorldDetailScreen(
                             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     TextButton(onClick = { onOpenCharacter(character.id) }, contentPadding = PaddingValues(0.dp)) {
-                                        Text(character.name, style = MaterialTheme.typography.titleSmall)
+                                        TierHighlightedText(character.name, style = MaterialTheme.typography.titleSmall)
                                     }
                                     Text(if (joined) "已加入这个世界" else "可带入的人物", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (character.characterBook != null)
@@ -263,7 +272,8 @@ private fun OverviewIconButton(immersive: Boolean, onClick: () -> Unit, enabled:
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun HubTab(world: WorldEntity?, story: StorySnapshot, moduleCount: Int,
-    importedCard: Boolean, immersive: Boolean, onMemory: () -> Unit) {
+    importedCard: Boolean, immersive: Boolean, openings: List<CardOpening>, selectedOpening: Int,
+    onSelectOpening: (Int) -> Unit, onMemory: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var rulesExpanded by rememberSaveable(world?.id) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -271,21 +281,25 @@ private fun HubTab(world: WorldEntity?, story: StorySnapshot, moduleCount: Int,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (world == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             else {
-                item { Text(world.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge,
+                item { TierHighlightedText(world.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge,
                     color = if (immersive) TideCoverText else colors.onBackground) }
                 item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     WorldStat("剧情人物", story.people.size, TideAccent.MINT, Modifier.weight(1f))
                     WorldStat("已知地点", story.locations.size, TideAccent.BLUE, Modifier.weight(1f))
                     WorldStat("世界模块", moduleCount, TideAccent.APRICOT, Modifier.weight(1f))
                 } }
-                item {
+                if (openings.isNotEmpty()) item("greetings") {
+                    WorldGreetingCard(openings, selectedOpening, onSelectOpening)
+                }
+                if (world.description.isNotBlank()) item {
                     val background = remember(world.description, importedCard) {
-                        if (importedCard) CardWorldRepository.overviewText(world.description) else world.description
+                        if (importedCard) CardWorldRepository.overviewText(world.description)
+                        else NativeWorldOpening.background(world.description)
                     }
                     if (background.isNotBlank()) {
                         Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = colors.surface) {
                             androidx.compose.foundation.text.selection.SelectionContainer(Modifier.padding(16.dp)) {
-                                Text(background, style = MaterialTheme.typography.bodyLarge)
+                                TierHighlightedText(background, style = MaterialTheme.typography.bodyLarge)
                             }
                         }
                     }
@@ -302,7 +316,7 @@ private fun HubTab(world: WorldEntity?, story: StorySnapshot, moduleCount: Int,
                             }
                             androidx.compose.animation.AnimatedVisibility(rulesExpanded) {
                                 androidx.compose.foundation.text.selection.SelectionContainer(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                                    Text(world.rules, style = MaterialTheme.typography.bodyLarge)
+                                    TierHighlightedText(world.rules, style = MaterialTheme.typography.bodyLarge)
                                 }
                             }
                         }

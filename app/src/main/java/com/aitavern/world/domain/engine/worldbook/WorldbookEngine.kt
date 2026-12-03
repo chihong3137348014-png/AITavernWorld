@@ -29,6 +29,7 @@ import javax.inject.Singleton
 class WorldbookEngine @Inject constructor(
     private val worldbookEntryDao: WorldbookEntryDao,
     private val worldbookActivationDao: WorldbookActivationDao,
+    private val templates: WorldbookTemplates? = null,
 ) {
 
     private val json = Json {
@@ -107,7 +108,7 @@ class WorldbookEngine @Inject constructor(
         val rules = worldbookActivationDao.getByWorld(worldId).groupBy { it.entryId }
         val random = session?.random ?: kotlin.random.Random.Default
         val selected = linkedMapOf<String, WorldbookEntryEntity>()
-        val failedProbability = mutableSetOf<String>()
+        val skipped = mutableSetOf<String>()
         var recursionText = ""
         var recursion = false
         var overflow = false
@@ -126,7 +127,7 @@ class WorldbookEngine @Inject constructor(
             val candidates = enabledEntries.filter { entry ->
                 val raw = raw(entry)
                 val sticky = session?.isSticky(entry) == true
-                entry.id !in selected && entry.id !in failedProbability &&
+                    entry.id !in selected && entry.id !in skipped &&
                     (session == null || session.messageCount >= raw.number("delay")) &&
                     (sticky || session?.isCooling(entry) != true) &&
                     (sticky || raw.recursionLevel() == 0 || recursion && raw.recursionLevel() <= delayLevel) &&
@@ -141,14 +142,24 @@ class WorldbookEngine @Inject constructor(
                 val raw = raw(entry)
                 if (raw.flag("useProbability") && session?.isSticky(entry) != true &&
                     raw.number("probability", 100) < 100 && random.nextDouble() * 100 > raw.number("probability", 100)) {
-                    failedProbability += entry.id
+                    skipped += entry.id
                     continue
                 }
-                val rendered = entry.copy(content = substitute(entry.content, entry, "content"))
+                val body = if (WorldbookTemplates.supports(entry)) {
+                    val result = templates?.render(entry, session?.templateVariables)?.text
+                    if (result.isNullOrBlank()) {
+                        skipped += entry.id
+                        continue
+                    }
+                    result
+                } else entry.content
+                val rendered = entry.copy(content = substitute(body, entry, "content"))
                 val cost = estimateTokens(rendered.content)
-                if (used + cost >= tokenBudget || entry.tokenBudget?.let { it > 0 && cost > it } == true) {
+                if (cost >= tokenBudget - used || entry.tokenBudget?.let { it > 0 && cost > it } == true) {
                     overflow = true
-                    break
+                    skipped += entry.id
+                    session?.recordBudgetOmission(com.aitavern.world.domain.engine.prompt.approximatePromptTokens(rendered.content))
+                    continue
                 }
                 selected[entry.id] = rendered
                 accepted += rendered

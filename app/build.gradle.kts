@@ -18,8 +18,8 @@ android {
         applicationId = "com.aitavern.world"
         minSdk = 26
         targetSdk = 34
-        versionCode = 18
-        versionName = "0.14.0"
+        versionCode = 22
+        versionName = "0.18.0"
         val diagnosticBuild = providers.gradleProperty("xingmengBuildLabel").orElse(
             "local-" + LocalDateTime.now(ZoneOffset.UTC)
                 .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
@@ -108,6 +108,7 @@ dependencies {
 
     // WebView for modules
     implementation("androidx.webkit:webkit:1.8.0")
+    implementation("androidx.javascriptengine:javascriptengine:1.0.0")
 
     // Security (API key storage)
     implementation("androidx.security:security-crypto:1.1.0-alpha06")

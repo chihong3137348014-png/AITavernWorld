@@ -32,7 +32,7 @@ import com.aitavern.world.presentation.viewmodel.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PresetListScreen(onBack: () -> Unit, initialEditId: String = "",
+fun PresetListScreen(onBack: () -> Unit, initialEditId: String = "", managePrompts: Boolean = false,
     library: LibraryViewModel = hiltViewModel(), editor: PresetEditViewModel = hiltViewModel()) {
     val presets by library.presets.collectAsState()
     val saving by library.savingPreset.collectAsState()
@@ -52,12 +52,14 @@ fun PresetListScreen(onBack: () -> Unit, initialEditId: String = "",
             appliedEdit = true
         } else if (!appliedEdit && initialEditId.isNotEmpty()) {
             presets.find { it.id == initialEditId }?.let { editor.open(it); appliedEdit = true }
+        } else if (!appliedEdit && managePrompts && editor.draft == null) {
+            presets.firstOrNull { it.isDefault }?.let { editor.open(it); appliedEdit = true }
         }
     }
     PresetStyle {
-        Scaffold(topBar = { SubpageToolbar(title = { Text("预设") }, accent = TideAccent.LILAC,
-            navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, "返回资料库") } }, actions = {
-            TextButton(onClick = { editor.open(PresetDraft.blank(), new = true) }) {
+        Scaffold(topBar = { SubpageToolbar(title = { Text(if (managePrompts) "提示词管理" else "预设") }, accent = TideAccent.LILAC,
+            navigationIcon = { IconButton(onClick = onBack) { Icon(AppIcons.Back, if (managePrompts) "返回上一页" else "返回资料库") } }, actions = {
+            TextButton(onClick = { appliedEdit = true; editor.open(PresetDraft.blank(), new = true) }) {
                 Icon(AppIcons.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("新建")
             }
         }) }, snackbarHost = { SnackbarHost(snackbar) }, containerColor = PresetPaper) { padding ->
@@ -72,7 +74,7 @@ fun PresetListScreen(onBack: () -> Unit, initialEditId: String = "",
                 val matches = presets.filter { it.name.contains(query.trim(), true) }
                 val current = if (query.isBlank()) matches.firstOrNull { it.isDefault } else null
                 if (current != null) {
-                    item { PresetCompactRow(current, onEdit = { editor.open(current) }, onDefault = { library.setDefault(current) },
+                    item { PresetCompactRow(current, onEdit = { appliedEdit = true; editor.open(current) }, onDefault = { library.setDefault(current) },
                         onExport = { exportId = current.id; exporter.launch("${current.name}.json") }, highlight = true) }
                 }
                 val others = matches.filter { it.id != current?.id }
@@ -81,11 +83,12 @@ fun PresetListScreen(onBack: () -> Unit, initialEditId: String = "",
                     else -> "还没有预设。"
                 }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(others, key = { it.id }) { preset -> PresetCompactRow(preset,
-                    onEdit = { editor.open(preset) }, onDefault = { library.setDefault(preset) },
+                    onEdit = { appliedEdit = true; editor.open(preset) }, onDefault = { library.setDefault(preset) },
                     onExport = { exportId = preset.id; exporter.launch("${preset.name}.json") }) }
             }
         }
         editor.draft?.let { draft -> PromptEditor(draft.original, { editor.close() }, saving = saving, error = saveError, model = editor,
+            managePrompts = managePrompts,
             onSave = { value, done -> library.savePreset(value, isNew = editor.isNew, onSaved = done) }) }
     }
 }

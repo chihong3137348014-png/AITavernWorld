@@ -63,34 +63,19 @@ internal class GalleryTriggerEngine(
     private val worldVariant: Set<String>,
     private val seed: Int,
     private val sceneTags: Map<String, Set<String>> = emptyMap(),
+    private val fingerprints: Map<String, String> = emptyMap(),
 ) {
-    companion object {
-        fun resolveCall(selector: String, entries: List<GalleryCatalogEntry>): String? {
-            val matches = entries.mapNotNull { entry ->
-                val path = entry.path.removePrefix("公共池/")
-                val parts = path.split('/').filter(String::isNotBlank)
-                val names = listOf(entry.path, path, "$path/${entry.title}", entry.title) + entry.terms + parts
-                val score = when {
-                    entry.path.equals(selector, true) || path.equals(selector, true) -> 5
-                    entry.title.equals(selector, true) || "$path/${entry.title}".equals(selector, true) -> 4
-                    parts.size > 1 && path.endsWith("/$selector", true) -> 3
-                    names.any { it.equals(selector, true) } -> 2
-                    names.any { it.contains(selector, ignoreCase = true) } && selector.length >= 2 -> 1
-                    else -> 0
-                }
-                entry.id.takeIf { score > 0 }?.let { it to score }
-            }
-            return matches.maxByOrNull { it.second }?.first
-        }
-    }
-
-    fun choose(paragraphs: List<GalleryParagraph>, already: Map<String, GalleryUse>, limit: Int): List<ParagraphIllustration> = buildList {
+    fun choose(paragraphs: List<GalleryParagraph>, already: Map<String, GalleryUse>, limit: Int,
+        available: Set<String>? = null, used: Set<String> = emptySet()): List<ParagraphIllustration> = buildList {
+        fun imageKey(id: String) = fingerprints[id] ?: id
+        val seen = (used + already.values.map(GalleryUse::imageId)).mapTo(mutableSetOf(), ::imageKey)
         val recent = ArrayDeque(history.take(8).map(GalleryUse::imageId))
         var scene = history.firstOrNull { it.kind == IllustrationKind.SCENE }?.targetId
         val present = history.takeWhile { it.kind != IllustrationKind.SCENE }
             .filter { it.kind == IllustrationKind.CHARACTER }.mapNotNull { it.targetId }.toMutableSet()
         var remaining = (limit - already.size).coerceAtLeast(0)
         fun remember(use: GalleryUse) {
+            seen.add(imageKey(use.imageId))
             recent.addFirst(use.imageId)
             if (recent.size > 8) recent.removeLast()
             if (use.kind == IllustrationKind.SCENE && use.targetId != scene) { scene = use.targetId; present.clear() }
@@ -111,9 +96,10 @@ internal class GalleryTriggerEngine(
                 if (contains(listOf("雪", "snow"))) add("snow")
                 if (contains(listOf("晨", "清早", "morning"))) add("morning")
             }
-            val eligible = candidates.filter { candidate -> candidate.subject?.let {
-                candidate.targetId !in departed && contains(listOf(it))
-            } ?: true }
+            val eligible = candidates.filter { candidate ->
+                (available == null || candidate.imageId in available) && imageKey(candidate.imageId) !in seen &&
+                    (candidate.subject?.let { candidate.targetId !in departed && contains(listOf(it)) } ?: true)
+            }
             val specificCg = eligible.filter { !it.common && (it.keywords.isEmpty() || contains(it.keywords)) &&
                 (contains(it.actions) || contains(it.emotions)) }
             val publicCg = eligible.filter { it.common && (contains(it.actions) || contains(it.emotions) ||
@@ -132,19 +118,19 @@ internal class GalleryTriggerEngine(
                 val variants = eligible.filter { it.variant?.lowercase() in context }
                 val defaults = eligible.filter { it.variant.isNullOrBlank() || it.isDefault }
                 val matching = variants.ifEmpty { defaults }
-                matching.sortedBy { it.inferred }.distinctBy { it.imageId }
+                matching.sortedBy { it.inferred }.distinctBy { imageKey(it.imageId) }
             }
             val group = groups.indexOfFirst { it.isNotEmpty() }
             if (group < 0) continue
             val options = groups[group]
-            val available = options.filter { it.imageId !in recent }.ifEmpty {
+            val availableOptions = options.filter { it.imageId !in recent }.ifEmpty {
                 options.filter { it.imageId != recent.firstOrNull() }.ifEmpty { options }
             }
             val styleHere = style + scene?.let(sceneTags::get).orEmpty()
             fun weight(option: MatchCandidate) = option.priority.coerceIn(1, 100) * (if (option.inferred) 1 else 2) *
                 (1 + (option.tags intersect styleHere).size * 3)
-            var target = Random(seed xor paragraph.key.hashCode()).nextInt(available.sumOf(::weight))
-            val chosen = available.first { option -> target -= weight(option); target < 0 }
+            var target = Random(seed xor paragraph.key.hashCode()).nextInt(availableOptions.sumOf(::weight))
+            val chosen = availableOptions.first { option -> target -= weight(option); target < 0 }
             val use = when (group) {
                 0 -> GalleryUse(chosen.imageId, IllustrationKind.ACTION_CG, chosen.targetId)
                 1 -> GalleryUse(chosen.imageId, IllustrationKind.FALLBACK_CG, chosen.targetId)

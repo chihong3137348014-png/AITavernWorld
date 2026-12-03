@@ -168,7 +168,9 @@ private fun CharacterCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(character.description.ifBlank { character.personality }.ifBlank { "暂无人物设定" },
+                    com.aitavern.world.presentation.ui.common.TierHighlightedText(
+                        com.aitavern.world.domain.model.CharacterProfile.plainDescription(character)
+                            .ifBlank { character.personality }.ifBlank { "暂无人物设定" },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

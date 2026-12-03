@@ -7,6 +7,9 @@ import androidx.room.withTransaction
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aitavern.world.data.database.AppDatabase
+import com.aitavern.world.data.database.LegacyGalleryImage
+import com.aitavern.world.data.database.upgradeGalleryCategories
+import com.aitavern.world.data.entity.GalleryCategoryEntity
 import com.aitavern.world.data.entity.GallerySource
 import com.aitavern.world.data.repository.GalleryRepository
 import com.aitavern.world.data.repository.StoredGalleryImage
@@ -92,7 +95,10 @@ class BackupEngine @Inject constructor(private val database: AppDatabase, privat
     }
 
     private suspend fun restoreSnapshot(snapshot: BackupSnapshot, strategy: RestoreStrategy, zip: ZipFile?): RestoreResult {
-        require(snapshot.format == FORMAT && snapshot.rows.keys.all { it in tables }) { "备份格式不匹配" }
+        val oldFormat = snapshot.format == 2
+        require((oldFormat || snapshot.format == FORMAT) && snapshot.rows.keys.all { it in tables || oldFormat && it in legacyGalleryTables }) {
+            "备份格式不匹配"
+        }
         require(snapshot.world == null || snapshot.rows["worlds"].orEmpty().singleOrNull()?.text("id") == snapshot.world) {
             "单世界备份的世界编号不匹配"
         }
@@ -105,7 +111,8 @@ class BackupEngine @Inject constructor(private val database: AppDatabase, privat
                     val db = database.openHelper.writableDatabase
                     val builtins = readTable(db, "gallery_images").filter { it.text("sourceType") == GallerySource.BUILTIN_ASSET.name }
                         .associateBy { it.text("id") }
-                    val verified = withMedia(snapshot.rows, media, builtins).mapValues { (table, records) ->
+                    val migrated = if (oldFormat) upgradeGalleryRows(snapshot.rows, builtins) else snapshot.rows
+                    val verified = withMedia(migrated, media, builtins).mapValues { (table, records) ->
                         val allowed = columns(db, table).map { it.first }.toSet()
                         if (zip == null) records.map { LegacyBackup.storageNames(table, allowed, it) }
                         else records.also { require(it.all { row -> row.keys.all { key -> key in allowed } }) { "备份包含未知字段" } }
@@ -127,6 +134,45 @@ class BackupEngine @Inject constructor(private val database: AppDatabase, privat
                 throw e
             }
         }
+    }
+
+    private fun upgradeGalleryRows(rows: Map<String, List<JsonObject>>, builtins: Map<String?, JsonObject>): Map<String, List<JsonObject>> {
+        fun JsonObject.required(key: String) = requireNotNull(text(key)) { "旧版图库备份缺少分类字段" }
+        val categories = rows["gallery_categories"].orEmpty().map { row ->
+            GalleryCategoryEntity(row.required("id"), row.required("name"), row.required("assetType"), row.text("parentId"),
+                row.required("sortOrder").toInt(), row.required("isBuiltIn") in setOf("1", "true"), row.text("worldId"))
+        }
+        val images = rows["gallery_images"].orEmpty().mapNotNull { row ->
+            val id = row.required("id")
+            val category = row.text("categoryId") ?: builtins[id]?.text("categoryId") ?: return@mapNotNull null
+            LegacyGalleryImage(id, category, row.text("worldId"))
+        }
+        val tags = rows["gallery_tags"].orEmpty() + rows["galleryTags"].orEmpty()
+        val links = rows["gallery_image_tags"].orEmpty() + rows["galleryImageTags"].orEmpty()
+        val upgrade = upgradeGalleryCategories(categories, images,
+            tags.associate { it.required("id") to it.required("name") },
+            links.groupBy({ it.required("imageId") }, { it.required("tagId") }))
+        val created = upgrade.created.map { row -> buildJsonObject {
+            put("id", row.id)
+            put("name", row.name)
+            put("assetType", row.assetType)
+            put("parentId", row.parentId)
+            put("sortOrder", row.sortOrder)
+            put("isBuiltIn", 0)
+            put("worldId", row.worldId)
+        } }
+        val normalized = rows["gallery_images"].orEmpty().map { row ->
+            val root = upgrade.imageRoots[row.text("id")]
+            if (root == null) row else JsonObject(row + ("categoryId" to JsonPrimitive(root)))
+        }
+        return rows.filterKeys { it !in legacyGalleryTables } + mapOf(
+            "gallery_categories" to (rows["gallery_categories"].orEmpty() + created),
+            "gallery_images" to normalized,
+            "gallery_image_categories" to upgrade.memberships.map { link -> buildJsonObject {
+                put("imageId", link.imageId)
+                put("categoryId", link.categoryId)
+            } },
+        )
     }
 
     private fun restoreMedia(zip: ZipFile, snapshot: BackupSnapshot, media: MutableMap<String, StoredGalleryImage>) {
@@ -183,19 +229,36 @@ class BackupEngine @Inject constructor(private val database: AppDatabase, privat
         selected["message_illustrations"] = rows["message_illustrations"].orEmpty().filter { it.text("branchId") in branches }
         val imageIds = (selected["message_illustrations"].orEmpty() + selected["gallery_unlocks"].orEmpty())
             .mapNotNull { it.text("imageId") }.toSet()
-        val boundTargets = setOf(world) + charIds +
+        val galleryCharacters = charIds + selected["imported_world_cards"].orEmpty().mapNotNull { it.text("id") }
+        val boundTargets = setOf(world) + galleryCharacters +
             listOf("locations", "npcs").flatMap { table -> selected[table].orEmpty().mapNotNull { it.text("id") } }
+        val categoryBindings = rows["gallery_character_categories"].orEmpty().filter { it.text("characterId") in galleryCharacters }
+        selected["gallery_character_categories"] = categoryBindings
+        val boundCategories = categoryBindings.mapNotNull { it.text("categoryId") }.toSet()
+        val categories = rows["gallery_categories"].orEmpty().associateBy { it.text("id") }
+        val children = categories.values.groupBy({ it.text("parentId") }, { it.text("id") })
+        val boundTree = boundCategories.toMutableSet()
+        val folders = ArrayDeque(boundCategories)
+        while (folders.isNotEmpty()) {
+            val next = children[folders.removeFirst()].orEmpty().filterNotNull().filter(boundTree::add)
+            folders.addAll(next)
+        }
+        val members = rows["gallery_image_categories"].orEmpty().filter { it.text("categoryId") in boundTree }
+            .mapNotNull { it.text("imageId") }.toSet()
         val boundImages = rows["gallery_bindings"].orEmpty().filter { it.text("targetId") in boundTargets }.mapNotNull { it.text("imageId") }
         val images = rows["gallery_images"].orEmpty().filter {
             it.text("worldId") == world || it.text("id") in imageIds ||
-                (it.text("id") in boundImages && (it["isInPublicPool"] as? JsonPrimitive)?.intOrNull == 1)
+                ((it.text("id") in boundImages || it.text("id") in members) && (it["isInPublicPool"] as? JsonPrimitive)?.intOrNull == 1)
         }.map { row -> if (row.text("worldId") == world) row else JsonObject(row + ("worldId" to JsonNull)) }
         selected["gallery_images"] = images
         val keptImages = images.mapNotNull { it.text("id") }.toSet()
-        for (table in listOf("gallery_bindings", "gallery_image_tags"))
+        for (table in listOf("gallery_bindings", "gallery_image_categories"))
             selected[table] = rows[table].orEmpty().filter { it.text("imageId") in keptImages }
-        val categories = rows["gallery_categories"].orEmpty().associateBy { it.text("id") }
+        selected["gallery_character_image_exclusions"] = rows["gallery_character_image_exclusions"].orEmpty().filter {
+            it.text("imageId") in keptImages && it.text("characterId") in galleryCharacters
+        }
         val neededCategories = (images.mapNotNull { it.text("categoryId") } +
+            selected["gallery_image_categories"].orEmpty().mapNotNull { it.text("categoryId") } + boundCategories +
             categories.values.filter { it.text("worldId") == world }.mapNotNull { it.text("id") }).toMutableSet()
         val discovered = mutableSetOf<String>()
         for (start in neededCategories.toList()) {
@@ -208,8 +271,6 @@ class BackupEngine @Inject constructor(private val database: AppDatabase, privat
         selected["gallery_categories"] = categories.filterKeys { it in neededCategories }.values.map { row ->
             if (row.text("worldId") == world) row else JsonObject(row + ("worldId" to JsonNull))
         }
-        val galleryTags = selected["gallery_image_tags"].orEmpty().mapNotNull { it.text("tagId") }.toSet()
-        selected["gallery_tags"] = rows["gallery_tags"].orEmpty().filter { it.text("id") in galleryTags }
         val assetTags = rows["asset_tags"].orEmpty().associateBy { it.text("id") }
         val assets = mapOf("WORLD" to setOf(world), "CHARACTER" to charIds, "MODULE" to moduleIds,
             "WORLDBOOK" to documents.mapNotNull { it.text("id") }.toSet())
@@ -223,11 +284,6 @@ class BackupEngine @Inject constructor(private val database: AppDatabase, privat
 
     private fun remap(rows: Map<String, List<JsonObject>>, db: SupportSQLiteDatabase): Map<String, List<JsonObject>> {
         val ids = mutableMapOf<String, String>()
-        val tagsByName = readTable(db, "gallery_tags").associateBy { it.text("name") }
-        for (tag in rows["gallery_tags"].orEmpty()) {
-            val old = tag.text("id") ?: continue
-            ids[old] = tagsByName[tag.text("name")]?.text("id") ?: UUID.randomUUID().toString()
-        }
         val assetTagsByName = readTable(db, "asset_tags").associateBy { it.text("scope") to it.text("nameKey") }
         for (tag in rows["asset_tags"].orEmpty()) {
             val old = tag.text("id") ?: continue
@@ -239,7 +295,7 @@ class BackupEngine @Inject constructor(private val database: AppDatabase, privat
                 val id = row.text("id") ?: continue
                 val builtin = row.text("sourceType") == GallerySource.BUILTIN_ASSET.name ||
                     (row["isBuiltIn"] as? JsonPrimitive)?.intOrNull == 1
-                if (table !in listOf("modules", "presets", "gallery_tags", "asset_tags") && !builtin) ids[id] = UUID.randomUUID().toString()
+                if (table !in listOf("modules", "presets", "asset_tags") && !builtin) ids[id] = UUID.randomUUID().toString()
             }
         }
         for (book in rows["worldbook_documents"].orEmpty()) {
@@ -335,15 +391,19 @@ class BackupEngine @Inject constructor(private val database: AppDatabase, privat
     }
 
     private companion object {
-        const val FORMAT = 2
+        const val FORMAT = 3
         const val MAX_MANIFEST = 96 * 1024 * 1024
         const val CHUNK_BYTES = 24 * 1024
         val tables = listOf("worlds", "characters", "modules", "presets", "world_states", "world_versions", "imported_world_cards",
             "chat_branches", "messages", "maps", "regions", "locations", "npcs", "world_characters", "world_modules",
             "memories", "variables", "events", "resources", "worldbook_entries", "worldbook_documents", "worldbook_activations",
-            "asset_tags", "asset_tag_links", "gallery_categories", "gallery_tags", "gallery_images", "gallery_image_tags", "gallery_bindings", "gallery_unlocks", "message_illustrations")
-        val sharedTables = setOf("modules", "presets", "asset_tags", "asset_tag_links", "gallery_categories", "gallery_tags", "gallery_images", "gallery_bindings")
-        val galleryLinks = setOf("gallery_image_tags", "gallery_bindings", "gallery_unlocks", "message_illustrations")
+            "asset_tags", "asset_tag_links", "gallery_categories", "gallery_images", "gallery_image_categories", "gallery_bindings",
+            "gallery_character_categories", "gallery_character_image_exclusions", "gallery_unlocks", "message_illustrations")
+        val legacyGalleryTables = setOf("gallery_tags", "gallery_image_tags", "galleryTags", "galleryImageTags")
+        val sharedTables = setOf("modules", "presets", "asset_tags", "asset_tag_links", "gallery_categories", "gallery_images",
+            "gallery_image_categories", "gallery_bindings", "gallery_character_categories", "gallery_character_image_exclusions")
+        val galleryLinks = setOf("gallery_image_categories", "gallery_bindings", "gallery_character_image_exclusions",
+            "gallery_unlocks", "message_illustrations")
         val referenceColumns = setOf("id", "world_id", "worldId", "branch_id", "branchId", "parent_branch_id", "branch_from_message_id",
             "messageId", "parent_message_id", "character_id", "characterId", "location_id", "parent_location_id", "module_id", "world_state_id", "map_id", "region_id",
             "entry_id", "sourceBookId", "imageId", "tagId", "entityId", "categoryId", "parentId", "targetId", "parent_id")

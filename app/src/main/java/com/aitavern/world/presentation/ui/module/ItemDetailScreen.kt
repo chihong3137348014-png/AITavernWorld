@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.aitavern.world.presentation.ui.common.AppIcons
+import com.aitavern.world.presentation.ui.common.TierBadge
+import com.aitavern.world.presentation.ui.common.TierHighlightedText
+import com.aitavern.world.presentation.ui.common.tierCardBorder
 import com.aitavern.world.presentation.viewmodel.ItemDetailViewModel
 import com.aitavern.world.util.TimeUtil
 
@@ -39,10 +42,11 @@ fun ItemDetailScreen(onBack: () -> Unit, onInventory: (String?) -> Unit, onUse: 
                 state.error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                 state.item?.let { item ->
                     item {
-                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
+                        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer,
+                            border = tierCardBorder(item.name, item.quality)) {
                             Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 Icon(AppIcons.Item, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-                                Text(item.name, style = MaterialTheme.typography.headlineMedium)
+                                TierHighlightedText(item.name, tier = item.quality, style = MaterialTheme.typography.headlineMedium)
                                 if (item.quantity > 0) Text("持有 ${item.quantity} 件", style = MaterialTheme.typography.titleMedium)
                                 if (model.sourceMessageId.isNotBlank()) Text("这次获得 ${item.origins.filter { it.messageId == model.sourceMessageId }.sumOf { it.quantity }} 件",
                                     style = MaterialTheme.typography.bodySmall)
@@ -54,11 +58,14 @@ fun ItemDetailScreen(onBack: () -> Unit, onInventory: (String?) -> Unit, onUse: 
                             Column(Modifier.weight(1f)) { Text("类别", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(item.category.ifBlank { "未注明" }, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium) }
                             Column(Modifier.weight(1f)) { Text("品质", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(item.quality.ifBlank { "未注明" }, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium) }
+                                Box(Modifier.padding(top = 6.dp)) {
+                                    if (item.quality.isBlank()) Text("未注明", style = MaterialTheme.typography.titleMedium)
+                                    else TierBadge(item.quality)
+                                } }
                         }
                     }
                     item { Text("物品说明", style = MaterialTheme.typography.titleMedium)
-                        SelectionContainer { Text(item.description.ifBlank { "剧情尚未提供这件物品的具体说明。" }, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge) } }
+                        SelectionContainer { TierHighlightedText(item.description.ifBlank { "剧情尚未提供这件物品的具体说明。" }, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyLarge) } }
                     item {
                         if (item.id == "stored:mist_world_guide") OutlinedButton(onClick = onGuide, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("阅读世界指南") }
                         else if (item.quantity > 0) Button(onClick = { onUse(item.id, state.branchId) },
@@ -72,7 +79,7 @@ fun ItemDetailScreen(onBack: () -> Unit, onInventory: (String?) -> Unit, onUse: 
                                 Text(if (origin.chapter > 0) "第 ${origin.chapter} 幕 · 获得 ${origin.quantity} 件" else "玩法行动 · 获得 ${origin.quantity} 件", style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.primary)
                                 Text(TimeUtil.formatRelative(origin.timestamp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                SelectionContainer { Text(origin.excerpt + if (origin.excerpt.length == 360) "…" else "", style = MaterialTheme.typography.bodyMedium) }
+                                SelectionContainer { TierHighlightedText(origin.excerpt + if (origin.excerpt.length == 360) "…" else "", style = MaterialTheme.typography.bodyMedium) }
                             }
                         }
                     }

@@ -16,11 +16,18 @@ class WorldbookScanSession(
     val localMacroVariables: Map<String, String> = emptyMap(),
     val macros: com.aitavern.world.domain.engine.prompt.PresetMacroSession? = null,
     val editableCardBooks: Set<String> = emptySet(),
+    val templateVariables: JsonObject? = null,
 ) {
     private val effects = previousEffects.toMutableMap()
     private val sticky = mutableSetOf<String>()
     private val cooldown = mutableSetOf<String>()
     val snapshot: JsonObject get() = JsonObject(effects)
+    var omittedBudgetTokens: Int = 0
+        private set
+
+    internal fun recordBudgetOmission(tokens: Int) {
+        omittedBudgetTokens += tokens
+    }
 
     internal fun prepare(entries: List<WorldbookEntryEntity>, raw: (WorldbookEntryEntity) -> JsonObject) {
         val byId = entries.associateBy { it.id }
