@@ -25,7 +25,7 @@ class InventoryRepository @Inject constructor(private val database: AppDatabase)
         val current = load(worldId, branchId)
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
-        StoryProjector.apply(current.gameplay.story, update, id, now)
+        StoryProjector.apply(current.gameplay.story, update, id, now, manual = true, strictRelations = true)
         val metadata = buildJsonObject {
             put("storyUpdates", JsonArray(listOf(json.encodeToJsonElement(StoryUpdate.serializer(), update))))
         }.toString()
@@ -61,7 +61,7 @@ class InventoryRepository @Inject constructor(private val database: AppDatabase)
             val index = all.indexOfFirst { it.id == beforeMessageId }
             require(index >= 0) { "来源剧情已不存在" }; all.take(index)
         }
-        require(rows.all { it.worldId == worldId }) { "物品来源不属于当前世界" }
+        require(rows.all { it.worldId == worldId && it.branchId == branchId }) { "物品来源不属于当前世界或分支" }
         return project(database.variableDao().getByWorldId(worldId), database.worldModuleDao().getByWorld(worldId), rows, branchId, branch!!.name)
     }
 

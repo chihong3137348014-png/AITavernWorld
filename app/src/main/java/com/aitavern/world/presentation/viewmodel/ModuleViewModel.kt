@@ -35,7 +35,8 @@ class ModuleViewModel @Inject constructor(
     private val shopModuleService: ShopModuleService,
     private val peoplePanels: com.aitavern.world.data.repository.PeoplePanelRepository,
     private val branches: com.aitavern.world.data.dao.ChatBranchDao,
-    private val conversationSettings: com.aitavern.world.data.repository.ConversationSettingsRepository
+    private val conversationSettings: com.aitavern.world.data.repository.ConversationSettingsRepository,
+    private val stories: com.aitavern.world.data.repository.StoryMemoryRepository
 ) : ViewModel() {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -246,21 +247,18 @@ class ModuleViewModel @Inject constructor(
      */
     fun adjustAffection(worldId: String, characterId: String, delta: Int, reason: String) {
         viewModelScope.launch {
-            val action = WorldAction(
-                id = UUID.randomUUID().toString(),
-                worldId = worldId,
-                actionType = ActionType.RELATIONSHIP_CHANGE,
-                source = ActionSource.USER,
-                payload = mapOf(
-                    "character_id" to JsonPrimitive(characterId),
-                    "delta" to JsonPrimitive(delta),
-                    "reason" to JsonPrimitive(reason)
-                ),
-                timestamp = System.currentTimeMillis(),
-                description = "心象羁绊变动: ${if (delta >= 0) "+$delta" else "$delta"} ($reason)"
-            )
-            worldStateEngine.executeAction(action)
-            _actionFeedback.value = "羁绊值已变动: ${if (delta >= 0) "+$delta" else "$delta"}"
+            try {
+                val branch = requireNotNull(branches.getActive(worldId)) { "请先进入当前世界的故事" }
+                val rule = stories.load(worldId, branch.id).relations.forPerson(characterId)
+                    .singleOrNull { it.metric == "affection" && it.enabled } ?: error("请在人物档案启用好感度")
+                val after = rule.value.toLong() + delta
+                require(after in rule.min.toLong()..rule.max.toLong() && delta != 0) { "变化为零或超出范围" }
+                val change = com.aitavern.world.domain.model.RelationshipChange(UUID.randomUUID().toString(),
+                    characterId, rule.metric, rule.value, after.toInt(), reason)
+                stories.saveEdit(worldId, branch.id, com.aitavern.world.domain.model.StoryUpdate(relationships = listOf(change)))
+                _actionFeedback.value = "${rule.label} · ${rule.value} → $after"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { _actionFeedback.value = e.message ?: "关系变化未保存" }
         }
     }
 

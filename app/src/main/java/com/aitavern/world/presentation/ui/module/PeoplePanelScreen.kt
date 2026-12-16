@@ -37,6 +37,11 @@ fun PeoplePanelScreen(onBack: () -> Unit, onOpen: (String, String, String) -> Un
     var discard by rememberSaveable { mutableStateOf(false) }
     var newField by rememberSaveable { mutableStateOf("") }
     val person = state.people[model.personId]
+    val story by model.story.collectAsState()
+    // A secondary model can independently name a character. A display name alone is not an identity.
+    val live = person != null && person.id != "player" && person.settingsHash == state.settingsHash &&
+        story.people[person.id]?.name == person.name
+    val tracked = if (live) story.relations.trackedFields(model.personId) else emptySet()
     val editing = model.mode == "edit"
     fun back() { if (!saving) { if (dirty) discard = true else onBack() } }
     androidx.activity.compose.BackHandler { back() }
@@ -97,7 +102,10 @@ fun PeoplePanelScreen(onBack: () -> Unit, onOpen: (String, String, String) -> Un
                         Text("更新时间 · ${DateFormat.getDateTimeInstance().format(Date(person.updatedAt))}", style = MaterialTheme.typography.bodySmall)
                     }
                     if (editing) item { Text("锁定可防止副 AI 日常改动；世界书或世界设定变化时，以新设定为准。未锁定的手动资料可由后续剧情更新。") }
-                    items((if (editing) fields else person.fields).entries.toList(), key = { it.key }) { field ->
+                    if (live && !editing && tracked.isNotEmpty()) item {
+                        com.aitavern.world.presentation.ui.common.RelationshipProfile(story.relations, model.personId)
+                    }
+                    items((if (editing) fields else person.fields.filterKeys { it !in tracked }).entries.toList(), key = { it.key }) { field ->
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (editing) {
                                 OutlinedTextField(field.value, { model.edit(field.key, it) }, label = { Text(field.key) },

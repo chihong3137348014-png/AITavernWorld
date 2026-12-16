@@ -104,6 +104,7 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
             conversationSettings.userName.trim()
     }
     val runtimeBranchId = currentBranch?.id ?: branchId
+    val relationScenes = remember(worldId, runtimeBranchId, storySnapshot.relations) { storySnapshot.relations.byScene() }
     val cardRuntimeSession = remember(worldId, runtimeBranchId) { CardRuntimeSession() }
     val cardRuntimeModel: CardScriptViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val hasCardScripts by produceState(false, worldId) {
@@ -310,6 +311,12 @@ fun ChatScreen(worldId: String, branchId: String, viewModel: ChatViewModel, onNa
                         onCardDraft = ({ action: String ->
                             if (inputText.isBlank() || inputText == action) inputText = action else formatDraft = action
                         }).takeIf { !busy && !resetting && !loading && latestPlayableId == message.id })
+                    if (!isWorkshop && message.role == "ASSISTANT" && message.worldId == worldId &&
+                        message.branchId == runtimeBranchId && !message.isDeleted) {
+                        relationScenes[message.id]?.let { groups ->
+                            RelationshipScene(groups, Modifier.padding(top = 8.dp))
+                        }
+                    }
                     if (message.role == "ASSISTANT" && message.worldId == worldId && message.branchId == branchId && statusEntries.isNotEmpty()) {
                         val variables = remember(message.metadata) { WorldbookTemplates.variables(message) }
                         if (variables != null) {

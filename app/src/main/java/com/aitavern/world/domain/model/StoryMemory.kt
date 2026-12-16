@@ -21,7 +21,8 @@ data class StoryCalendar(val name: String, val date: String, val rules: String? 
 data class StoryUpdate(val version: Int = 1, val npcs: List<StoryPerson> = emptyList(),
     val locations: List<StoryLocation> = emptyList(), val facts: Map<String, JsonElement> = emptyMap(),
     val events: List<String> = emptyList(), val items: List<StoryItemGain> = emptyList(),
-    val calendar: StoryCalendar? = null, val quests: QuestUpdate? = null)
+    val calendar: StoryCalendar? = null, val quests: QuestUpdate? = null,
+    val relationshipRule: RelationshipRule? = null, val relationships: List<RelationshipChange> = emptyList())
 
 /** Actual new acquisitions in this response; never inferred from a mere mention in prose. */
 @Serializable
@@ -36,7 +37,8 @@ data class StoryChronicle(val messageId: String, val text: String, val timestamp
 data class StorySnapshot(val people: Map<String, StoryPerson> = emptyMap(),
     val locations: Map<String, StoryLocation> = emptyMap(), val facts: Map<String, JsonElement> = emptyMap(),
     val chronicles: List<StoryChronicle> = emptyList(), val notices: List<String> = emptyList(),
-    val items: Map<String, StoryItemStack> = emptyMap(), val calendar: StoryCalendar? = null)
+    val items: Map<String, StoryItemStack> = emptyMap(), val calendar: StoryCalendar? = null,
+    val relations: RelationshipBook = RelationshipBook())
 
 fun StorySnapshot.itemsGainedIn(messageId: String): List<StoryItemGain> = items.values.mapNotNull { stack ->
     val quantity = stack.origins.filter { it.messageId == messageId }.sumOf { it.quantity }

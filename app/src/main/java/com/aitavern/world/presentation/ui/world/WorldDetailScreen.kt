@@ -66,6 +66,7 @@ fun WorldDetailScreen(
     val archiveError by viewModel.archiveError.collectAsState()
     val personGenerationSettings by viewModel.personGenerationSettings.collectAsState()
     var archiveDraft by remember(worldId, branch?.id) { mutableStateOf<StoryUpdate?>(null) }
+    var relationDraft by remember(worldId, branch?.id) { mutableStateOf<RelationshipDraft?>(null) }
     var showPersonGeneration by remember(worldId, branch?.id) { mutableStateOf(false) }
     fun openDraft(update: StoryUpdate) {
         viewModel.archiveError.value = null
@@ -78,8 +79,8 @@ fun WorldDetailScreen(
     val colors = MaterialTheme.colorScheme
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(error) { error?.let { snackbar.showSnackbar(it); viewModel.error.value = null } }
-    LaunchedEffect(archiveError, archiveDraft == null, showPersonGeneration) {
-        if (archiveDraft == null && !showPersonGeneration) archiveError?.let { snackbar.showSnackbar(it); viewModel.archiveError.value = null }
+    LaunchedEffect(archiveError, archiveDraft == null, relationDraft == null, showPersonGeneration) {
+        if (archiveDraft == null && relationDraft == null && !showPersonGeneration) archiveError?.let { snackbar.showSnackbar(it); viewModel.archiveError.value = null }
     }
     LaunchedEffect(characterStatus) {
         (characterStatus as? com.aitavern.world.presentation.viewmodel.CharacterViewModel.ImportStatus.Failure)
@@ -160,11 +161,16 @@ fun WorldDetailScreen(
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TierHighlightedText(person.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
                                 person.description?.takeIf { it.isNotBlank() }?.let { TierHighlightedText(it, style = MaterialTheme.typography.bodyMedium) }
-                                person.details.forEach { (label, value) ->
+                                val tracked = story.relations.trackedFields(person.key)
+                                person.details.filterKeys { it !in tracked }.forEach { (label, value) ->
                                     if (value.isNotBlank()) TierHighlightedText("$label · $value", style = MaterialTheme.typography.bodyMedium)
                                 }
                                 person.locationKey?.let { Text("所在地点 · ${story.locations[it]?.name ?: "未知"}",
                                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+                                RelationshipProfile(story.relations, person.key, archiveBusy || branch?.worldId != worldId) { draft ->
+                                    viewModel.archiveError.value = null
+                                    relationDraft = draft
+                                }
                             }
                         }
                     }
@@ -220,6 +226,11 @@ fun WorldDetailScreen(
                 openDraft(it)
             } },
             onUpdate = { change, onDone -> viewModel.updatePersonGeneration(change, onDone) })
+    }
+    relationDraft?.let { draft ->
+        RelationshipEditor(draft, story, archiveBusy, archiveError,
+            onClose = { relationDraft = null; viewModel.archiveError.value = null },
+            onSave = { update -> branch?.let { viewModel.saveStoryEdit(worldId, it.id, update) { relationDraft = null } } })
     }
     archiveDraft?.let { draft ->
         StoryArchiveEditor(story, draft, busy = archiveBusy, error = archiveError,
