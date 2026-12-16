@@ -70,10 +70,13 @@ fun StoryMemoryView(snapshot: StorySnapshot, modifier: Modifier = Modifier, init
                                 person.locationKey?.let { Text("所在地点 · ${snapshot.locations[it]?.name ?: "未知"}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
                                 person.description?.takeIf(String::isNotBlank)?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                                 person.personality?.takeIf(String::isNotBlank)?.let { Text("性格 · $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                person.details.forEach { (label, value) ->
+                                val tracked = snapshot.relations.trackedFields(person.key)
+                                person.details.filterKeys { it !in tracked }.forEach { (label, value) ->
                                     if (value.isNotBlank()) Text("$label · $value", style = MaterialTheme.typography.bodyMedium)
                                 }
-                                if (person.state.isNotEmpty()) Text("当前状态 · ${readable(person.state)}", style = MaterialTheme.typography.bodyMedium)
+                                val otherState = JsonObject(person.state.filterKeys { it !in tracked })
+                                if (otherState.isNotEmpty()) Text("当前状态 · ${readable(otherState)}", style = MaterialTheme.typography.bodyMedium)
+                                RelationshipProfile(snapshot.relations, person.key)
                                 if (onEdit != null) TextButton(onClick = { onEdit(StoryUpdate(npcs = listOf(person))) },
                                     enabled = !busy) { Text("编辑人物") }
                             }

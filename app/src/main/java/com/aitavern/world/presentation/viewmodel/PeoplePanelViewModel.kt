@@ -19,6 +19,7 @@ class PeoplePanelViewModel @Inject constructor(private val repository: PeoplePan
     val mode = handle.get<String>("mode").orEmpty()
     private val requestedBranch = handle.get<String>("branch").orEmpty()
     val state = MutableStateFlow(PeoplePanelState())
+    val story = MutableStateFlow(StorySnapshot())
     val fields = MutableStateFlow<Map<String, String>>(emptyMap())
     val locks = MutableStateFlow<Set<String>>(emptySet())
     val loading = MutableStateFlow(true)
@@ -38,7 +39,15 @@ class PeoplePanelViewModel @Inject constructor(private val repository: PeoplePan
                 val branch = if (requestedBranch.isBlank()) db.chatBranchDao().getActive(worldId)
                     else db.chatBranchDao().getById(requestedBranch)
                 require(branch?.worldId == worldId) { "请先进入这个世界的故事" }
-                repository.observe(worldId, branch!!.id).collect { snapshot ->
+                val branchId = branch!!.id
+                story.value = StorySnapshot()
+                if (personId.isNotBlank() && mode != "edit") launch {
+                    com.aitavern.world.data.repository.InventoryRepository(db).observe(worldId, branchId).collect { inventory ->
+                        story.value = if (inventory.readError == null && inventory.branchId == branchId)
+                            inventory.gameplay.story else StorySnapshot()
+                    }
+                }
+                repository.observe(worldId, branchId).collect { snapshot ->
                     state.value = snapshot; loading.value = false
                     if (mode == "edit" && editSettings.isBlank()) snapshot.people[personId]?.let {
                         fields.value = it.fields; locks.value = it.locked; editSettings = snapshot.settingsHash

@@ -1,6 +1,7 @@
 package com.aitavern.world.domain.engine.worldstate
 
 import com.aitavern.world.data.entity.MessageEntity
+import com.aitavern.world.domain.engine.worldstate.StoryProjector.withRelationNotice
 import com.aitavern.world.domain.model.*
 import kotlinx.serialization.json.*
 
@@ -10,16 +11,16 @@ object GameplayProjector {
 
     fun project(messages: List<MessageEntity>, base: List<OwnedItem>): GameplayState {
         var state = GameplayState(items = base)
-        for (message in messages.filter { !it.isDeleted }) {
+        for (message in StoryProjector.branchRows(messages)) {
             val metadata = StoryProjector.metadata(message)
             try {
                 if (message.role == "ASSISTANT" || message.role == "STORY_EDIT") {
                     var next = state
                     for (element in (metadata["storyUpdates"] as? JsonArray).orEmpty()) {
-                        val update = json.decodeFromJsonElement<StoryUpdate>(element)
+                        val update = StoryProjector.readUpdate(element, message)
                         next = applyStoryUpdate(next, update, message)
                     }
-                    state = next
+                    state = next.copy(story = next.story.withRelationNotice(metadata))
                     (metadata["storyNotice"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
                         state = state.copy(notices = state.notices + it)
                     }
@@ -47,7 +48,7 @@ object GameplayProjector {
     }
 
     fun applyStoryUpdate(state: GameplayState, update: StoryUpdate, message: MessageEntity): GameplayState {
-        var next = state.copy(story = StoryProjector.apply(state.story, update, message.id, message.createdAt))
+        var next = state.copy(story = StoryProjector.apply(state.story, update, message.id, message.createdAt, manual = message.role == "STORY_EDIT"))
         for (item in update.items) next = gain(next, item, message)
         update.quests?.let { command ->
             val journal = next.quests.apply(command, message.id)

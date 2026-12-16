@@ -1,9 +1,11 @@
 package com.aitavern.world.domain.engine.worldstate
 
 import com.aitavern.world.domain.model.StoryUpdate
-import kotlinx.serialization.json.Json
+import com.aitavern.world.domain.model.RelationshipChange
+import kotlinx.serialization.json.*
 
-data class StoryOutput(val text: String, val update: StoryUpdate?, val notice: String?) {
+data class StoryOutput(val text: String, val update: StoryUpdate?, val notice: String?,
+    val relationshipNotice: String? = null) {
     companion object {
         const val OPEN = "[[WORLD_UPDATE]]"
         const val CLOSE = "[[/WORLD_UPDATE]]"
@@ -37,9 +39,24 @@ data class StoryOutput(val text: String, val update: StoryUpdate?, val notice: S
             return try {
                 val payload = raw.substring(start + OPEN.length, end).trim()
                 require(payload.length <= 32000) { "剧情变化记录超过大小限制" }
-                val update = json.decodeFromString<StoryUpdate>(payload)
+                val fields = json.parseToJsonElement(payload).jsonObject
+                // An invalid relationship must not discard a valid quest, item or character.
+                val base = json.decodeFromJsonElement<StoryUpdate>(JsonObject(fields - "relationships" - "relationshipRule"))
+                val rawRelationships = fields["relationships"]
+                val rows = rawRelationships as? JsonArray
+                var bad = "relationshipRule" in fields || rawRelationships != null && (rows == null || rows.size > 24)
+                val changes = rows?.takeIf { it.size <= 24 }.orEmpty().mapNotNull { element ->
+                    try {
+                        val row = element.jsonObject
+                        require(listOf("personKey", "metric", "eventId").all { row.getValue(it).jsonPrimitive.isString })
+                        require(listOf("before", "after").all { !row.getValue(it).jsonPrimitive.isString && row.getValue(it).jsonPrimitive.intOrNull != null })
+                        require(row["reason"]?.jsonPrimitive?.isString != false)
+                        json.decodeFromJsonElement<RelationshipChange>(element)
+                    } catch (_: Exception) { bad = true; null }
+                }
+                val update = base.copy(relationships = changes)
                 require(update.npcs.all { it.details.isEmpty() }) { "自定义人物条目由用户在人物档案中保存" }
-                StoryOutput(visible, update, null)
+                StoryOutput(visible, update, null, if (bad) "格式不符的关系记录或非本人设置已略过。" else null)
             } catch (e: Exception) { StoryOutput(visible, null, "剧情变化格式无效，人物、事实与物品记录未更新：${e.message?.take(180)}") }
         }
     }

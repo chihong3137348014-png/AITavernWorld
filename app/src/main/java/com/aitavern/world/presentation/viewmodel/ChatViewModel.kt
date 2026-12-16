@@ -80,10 +80,17 @@ class ChatViewModel @Inject constructor(
     private var inventoryObservation: Job? = null
     private var storyObservation: Job? = null
     private fun observeStory() {
+        val worldId = currentWorldId
+        val branchId = currentBranchId
+        inventoryObservation?.cancel()
+        inventory.value = com.aitavern.world.domain.model.InventoryState()
+        inventoryObservation = viewModelScope.launch {
+            inventoryRepository.observe(worldId, branchId).collect { inventory.value = it }
+        }
         storyObservation?.cancel()
         storySnapshot.value = com.aitavern.world.domain.model.StorySnapshot()
         storyObservation = viewModelScope.launch {
-            try { storyRepository.observe(currentWorldId, currentBranchId).collect { storySnapshot.value = it } }
+            try { storyRepository.observe(worldId, branchId).collect { storySnapshot.value = it } }
             catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; error.value = "读取剧情记忆失败：${e.message}" }
         }
     }
@@ -175,11 +182,6 @@ class ChatViewModel @Inject constructor(
         currentBranchId = branchId
         refreshIdentity()
         observeStory()
-        inventoryObservation?.cancel()
-        inventory.value = com.aitavern.world.domain.model.InventoryState()
-        inventoryObservation = viewModelScope.launch {
-            inventoryRepository.observe(worldId, branchId).collect { inventory.value = it }
-        }
         _isLoading.value = true
 
         messageObservation = viewModelScope.launch {
